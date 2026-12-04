@@ -19,7 +19,7 @@ jobs:
           sudo apt-get install -y cmake ninja-build libasound2-dev libfreetype6-dev \
             libfontconfig1-dev libx11-dev libx11-xcb-dev libxext-dev libxinerama-dev \
             libxrandr-dev libxcursor-dev libxcomposite-dev libxi-dev libgl1-mesa-dev \
-            libcurl4-openssl-dev
+            libcurl4-openssl-dev zip
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -31,6 +31,7 @@ jobs:
         run: |
           mkdir -p out
           cp -r "build/DiscordMemory_artefacts/Release/VST3/Discord Memory.vst3" out/
+          cp "build/DiscordMemory_artefacts/Release/Standalone/Discord Memory" out/
           tar -czf DiscordMemory-${GITHUB_REF_NAME:-dev}-linux-x86_64.tar.gz -C out .
 
       - uses: actions/upload-artifact@v4
@@ -54,6 +55,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item -Recurse "build/DiscordMemory_artefacts/Release/VST3/Discord Memory.vst3" out/
+          Copy-Item "build/DiscordMemory_artefacts/Release/Standalone/Discord Memory.exe" out/
           Compress-Archive -Path "out/*" -DestinationPath "DiscordMemory-${{ github.ref_name }}-windows-x64.zip"
 
       - uses: actions/upload-artifact@v4
@@ -76,6 +78,7 @@ jobs:
         run: |
           mkdir -p out
           cp -R "build/DiscordMemory_artefacts/Release/VST3/Discord Memory.vst3" out/
+          cp -R "build/DiscordMemory_artefacts/Release/Standalone/Discord Memory.app" out/
           tar -czf DiscordMemory-${GITHUB_REF_NAME:-dev}-macOS-universal.tar.gz -C out .
 
       - uses: actions/upload-artifact@v4
