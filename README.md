@@ -2,14 +2,12 @@
 
 ![Discord Memory interface](docs/screenshot.webp)
 
-A **chord memory** MIDI effect for JUCE: mark a few keys as *functional* (F-keys),
+A **chord memory** MIDI effect: mark a few keys as *functional* (F-keys),
 store a chord on each of them, then play single notes and hear whole chords.
 
 Its main purpose is to sit **before the instrument** — in Reaper that position is
 called **Input FX** — so that what you play in the piano roll is recorded as a
 full chord instead of one note.
-
-Best fit: JUCE 9 / C++17, same build and LookAndFeel as TrePan.
 
 ## How it works
 
