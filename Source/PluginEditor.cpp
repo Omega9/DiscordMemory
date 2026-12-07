@@ -8,7 +8,7 @@ namespace
 constexpr int kHeaderH = 76;
 constexpr int kListW   = 340;
 constexpr int kBaseW   = 1180;
-constexpr int kBaseH   = 512;
+constexpr int kBaseH   = 584;
 constexpr int kRowH    = 28;
 
 juce::Font serifFont (float h, bool bold)
@@ -270,7 +270,7 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
 {
     setLookAndFeel (&lnf);
     setResizable (true, true);
-    setResizeLimits (980, 500, 1800, 900);
+    setResizeLimits (980, 576, 1800, 900);
     setSize (kBaseW, kBaseH);
 
     addAndMakeVisible (titleButton);
@@ -354,23 +354,21 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     addAndMakeVisible (polyLabel);
     polyLabel.setInterceptsMouseClicks (false, false);
     polyLabel.setFont (uiFont (13.0f));
-    polyLabel.setText ("Notes at once", juce::dontSendNotification);
-    polyLabel.setTooltip ("On: every played note starts its own chord.\n"
-                          "Off: a new note cuts the previous one.");
+    polyLabel.setText ("Several notes at once", juce::dontSendNotification);
     polyNote.setFont (uiFont (11.5f));
     polyNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     polyNote.setJustificationType (juce::Justification::topLeft);
-    polyNote.setText ("On: each note is its own chord.\n"
-                      "Off: a new note cuts the old one.",
+    polyNote.setText ("On: several notes at once, each becomes its own chord.\n"
+                      "Off: a new note cuts the previous one.",
                       juce::dontSendNotification);
     addAndMakeVisible (polyNote);
 
     releaseNote.setFont (uiFont (11.5f));
     releaseNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     releaseNote.setJustificationType (juce::Justification::topLeft);
-    releaseNote.setText ("Latch: holds until the note goes up.\n"
-                         "Fallback: upper voices stop.\n"
-                         "Silence: stops with the F-key.",
+    releaseNote.setText ("Latch: the chord holds until the played note goes up.\n"
+                         "Fallback: upper voices stop, the played note stays.\n"
+                         "Silence: the chord stops when the F-key is released.",
                          juce::dontSendNotification);
     addAndMakeVisible (releaseNote);
     if (auto* pp = processor.apvts.getParameter (ids::polyphonic))
@@ -424,10 +422,9 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     slotNote.setFont (uiFont (11.5f));
     slotNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     slotNote.setJustificationType (juce::Justification::topLeft);
-    slotNote.setMinimumHorizontalScale (1.0f);
-    slotNote.setText ("Hold: while the F-key is down.\n"
-                      "Toggle: one press keeps the chord\n"
-                      "until another F-key is played.",
+    slotNote.setText ("Hold: active while the F-key is down.\n"
+                      "Toggle: one press selects the slot until\n"
+                      "another F-key is pressed.",
                       juce::dontSendNotification);
     addAndMakeVisible (slotNote);
 
@@ -728,11 +725,17 @@ void DiscordMemoryEditor::resized()
 
         // Right cluster, flush with the right margin: Help | Clear All | Dice.
         // Built right to left so the last item always touches the margin.
-        helpButton.setBounds (h.removeFromRight (68).reduced (0, 5));
-        h.removeFromRight (10);
-        clearButton.setBounds (h.removeFromRight (100).reduced (0, 5));
-        h.removeFromRight (10);
+        // Widths stay as they were; only the height follows the Dice button.
         diceButton.setBounds (h.removeFromRight (38).reduced (2));
+        // Dice paints a square inside its bounds (see DiceButton::paintButton),
+        // so the two text buttons take that visible side as their height and
+        // keep their own widths. Vertical size matches Dice, nothing else moves.
+        const auto db = diceButton.getLocalBounds().toFloat().reduced (3.0f);
+        const int faceH = juce::roundToInt (juce::jmin (db.getWidth(), db.getHeight()));
+        h.removeFromRight (10);
+        clearButton.setBounds (h.removeFromRight (100).withSizeKeepingCentre (100, faceH));
+        h.removeFromRight (10);
+        helpButton.setBounds (h.removeFromRight (68).withSizeKeepingCentre (68, faceH));
 
         // EDIT MODE sits in the gap between the wordmark and the buttons,
         // centred in that free space. The buttons above are untouched.
@@ -782,46 +785,40 @@ void DiscordMemoryEditor::resized()
 
     slotList.setBounds (listArea.withTrimmedTop (18));
 
-    hintLabel.setBounds (keyboardArea.getX() + 6,
-                         keyboardArea.getBottom() - 16,
-                         keyboardArea.getWidth() - 12, 14);
-
-    // Settings plate under the keyboard: three controls, each with its own
-    // explanation underneath. The plate is wide enough for the text; the
-    // status hint is drawn in the header, not here.
+    // Settings plate under the keyboard: control and its explanation next to it.
     {
         auto s = settingsArea.reduced (14, 10);
         s.removeFromTop (12);          // caption strip drawn in paint()
 
-        auto col = s;
-        const int colGap = 14;
-
-        // Three controls side by side, explanations under the row.
-        const int w = (col.getWidth() - colGap * 2) / 3;
-        auto c1 = col.removeFromLeft (w);   col.removeFromLeft (colGap);
-        auto c2 = col.removeFromLeft (w);   col.removeFromLeft (colGap);
-        auto c3 = col;
-
-        polyCaption.setBounds (c1.removeFromTop (14));
-        c1.removeFromTop (2);
-        auto polyRow = c1.removeFromTop (24);
+        polyCaption.setBounds (s.removeFromTop (14));
+        s.removeFromTop (2);
+        auto polyRow = s.removeFromTop (24);
         polyToggle.setBounds (polyRow.removeFromLeft (46).withSizeKeepingCentre (44, 22));
         polyRow.removeFromLeft (8);
-        polyLabel.setBounds (polyRow.withWidth (polyRow.getWidth()));
-        c1.removeFromTop (4);
-        polyNote.setBounds (c1);
+        polyLabel.setBounds (polyRow);
+        s.removeFromTop (2);
+        polyNote.setBounds (s.removeFromTop (32));
 
-        releaseCaption.setBounds (c2.removeFromTop (14));
-        c2.removeFromTop (2);
-        releaseBox.setBounds (c2.removeFromTop (24));
-        c2.removeFromTop (4);
-        releaseNote.setBounds (c2);
+        s.removeFromTop (10);
 
-        slotCaption.setBounds (c3.removeFromTop (14));
-        c3.removeFromTop (2);
-        slotBox.setBounds (c3.removeFromTop (24));
-        c3.removeFromTop (4);
-        slotNote.setBounds (c3);
+        releaseCaption.setBounds (s.removeFromTop (14));
+        s.removeFromTop (2);
+        releaseBox.setBounds (s.removeFromTop (24).withWidth (juce::jmax (150, s.getWidth() - 10)));
+        s.removeFromTop (2);
+        releaseNote.setBounds (s.removeFromTop (46));
+
+        s.removeFromTop (10);
+
+        slotCaption.setBounds (s.removeFromTop (14));
+        s.removeFromTop (2);
+        slotBox.setBounds (s.removeFromTop (24).withWidth (juce::jmax (150, s.getWidth() - 10)));
+        s.removeFromTop (2);
+        slotNote.setBounds (s.removeFromTop (46));
+
+        // Status hint stays inside the plate, under the last explanation.
+        hintLabel.setBounds (settingsArea.getX() + 14,
+                             settingsArea.getBottom() - 20,
+                             settingsArea.getWidth() - 28, 14);
     }
 
     aboutCard.setBounds (getLocalBounds().withSizeKeepingCentre (460, 250));
