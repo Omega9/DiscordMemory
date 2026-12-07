@@ -153,8 +153,8 @@ private:
     class PlatedButton final : public juce::Button
     {
     public:
-        PlatedButton (const juce::String& componentName, const juce::String& caption)
-            : juce::Button (componentName), text (caption) {}
+        PlatedButton (const juce::String& caption)
+            : juce::Button (caption), text (caption) {}
         void paintButton (juce::Graphics&, bool over, bool down) override;
         void setCaption (const juce::String& newText) { text = newText; repaint(); }
     private:
@@ -176,7 +176,7 @@ private:
 
     private:
         juce::Label titleLabel, messageLabel;
-        PlatedButton okButton { "ok", "OK" }, cancelButton { "cancel", "Cancel" };
+        PlatedButton okButton { "OK" }, cancelButton { "Cancel" };
         std::function<void (bool)> callback;
     };
 
@@ -233,8 +233,8 @@ private:
 
     TitleButton  titleButton;
     DiceButton   diceButton;
-    PlatedButton clearButton { "clear", "Clear All" };
-    PlatedButton helpButton  { "help",  "Help" };
+    PlatedButton clearButton { "Clear All" };
+    PlatedButton helpButton  { "Help" };
     juce::ToggleButton editToggle;
     juce::Label  editLabel;
 

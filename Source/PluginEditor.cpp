@@ -247,15 +247,6 @@ juce::String chordToText (const dm::Chord& c)
     return parts.joinIntoString (" ");
 }
 
-juce::String chordNoteNames (int root, const dm::Chord& c)
-{
-    if (c.isEmpty()) return "empty";
-    juce::StringArray parts;
-    for (int i = 0; i < c.count; ++i)
-        parts.add (dm::noteName (juce::jlimit (0, 127, root + (int) c.interval[(size_t) i])));
-    return parts.joinIntoString (" ");
-}
-
 } // namespace
 
 // =============================================================================
