@@ -34,6 +34,7 @@ full chord instead of one note.
 | Clear All | Asks for confirmation, then erases every chord. F-key marks stay. |
 | Polyphonic input | Allows several notes at once, each becoming its own chord. |
 | On slot release | What happens to a held note when its F-key goes up. |
+| Slot selection | **Hold** (default): the slot is active only while its F-key is down. **Toggle**: one press selects the slot, and it stays active until another F-key is pressed. |
 | Octave | Which 88-key window is visible; F-keys are bound to absolute MIDI numbers, so an F-key set at C1 stays at C1 while the window scrolls. |
 
 ### On slot release
@@ -47,6 +48,18 @@ full chord instead of one note.
 
 The mode applies only to voices that belong to the slot being released; other
 held chords are unaffected.
+
+### Slot selection
+
+- **Hold (while pressed)** — default. Play with the F-key held; releasing the
+  key applies the *On slot release* rule above.
+- **Toggle (latched)** — tap the F-key once and the slot stays selected: every
+  note you play is turned by that chord until you tap another F-key. Releasing
+  the F-key changes nothing; leaving Edit mode, Clear All or loading a preset
+  drops the latch.
+
+An empty slot keeps the notes untouched, and the latched slot is remembered
+while polyphonic input plays several notes at once.
 
 ## Reaper: Input FX Chain
 

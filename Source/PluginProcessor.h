@@ -175,12 +175,21 @@ namespace ids
 inline const juce::String editMode    = "editMode";
 inline const juce::String polyphonic  = "polyphonic";
 inline const juce::String releaseMode = "releaseMode";
+inline const juce::String slotMode    = "slotMode";
 inline const juce::String bypass      = "bypass";
 }
 
 inline juce::StringArray releaseModeLabels()
 {
     return { "Latch (chord holds)", "Fallback to note", "Silence" };
+}
+
+// How an F-key selects its slot.
+//   Hold   — the slot is active only while the key is down (old behaviour).
+//   Toggle — one press latches the slot until another F-key is pressed.
+inline juce::StringArray slotModeLabels()
+{
+    return { "Hold (while pressed)", "Toggle (latched)" };
 }
 
 } // namespace dm
@@ -229,6 +238,7 @@ public:
 
     bool isEditMode() const noexcept   { return editOn; }
     bool isPolyphonic() const noexcept { return polyOn; }
+    bool isToggleMode() const noexcept { return slotMode == 1; }
 
     // Display state written by the audio thread.
     struct ViewMasks
@@ -286,11 +296,14 @@ private:
     std::atomic<float>* pEditMode    = nullptr;
     std::atomic<float>* pPolyphonic  = nullptr;
     std::atomic<float>* pReleaseMode = nullptr;
+    std::atomic<float>* pSlotMode    = nullptr;
     std::atomic<float>* pBypass      = nullptr;
 
     bool editOn = false, polyOn = true, bypassOn = false;
     bool editPrev = false, bypassPrev = false;
     int  releaseMode = 0;
+    int  slotMode = 0;
+    bool latchedChordWasValid = false;
 
     std::array<Voice, dm::kMaxVoices> voices {};
     std::array<int, dm::kMaxStack> held {};

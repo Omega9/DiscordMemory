@@ -354,21 +354,23 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     addAndMakeVisible (polyLabel);
     polyLabel.setInterceptsMouseClicks (false, false);
     polyLabel.setFont (uiFont (13.0f));
-    polyLabel.setText ("Several notes at once", juce::dontSendNotification);
+    polyLabel.setText ("Notes at once", juce::dontSendNotification);
+    polyLabel.setTooltip ("On: every played note starts its own chord.\n"
+                          "Off: a new note cuts the previous one.");
     polyNote.setFont (uiFont (11.5f));
     polyNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     polyNote.setJustificationType (juce::Justification::topLeft);
-    polyNote.setText ("On: several notes at once, each becomes its own chord.\n"
-                      "Off: a new note cuts the previous one.",
+    polyNote.setText ("On: each note is its own chord.\n"
+                      "Off: a new note cuts the old one.",
                       juce::dontSendNotification);
     addAndMakeVisible (polyNote);
 
     releaseNote.setFont (uiFont (11.5f));
     releaseNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     releaseNote.setJustificationType (juce::Justification::topLeft);
-    releaseNote.setText ("Latch: the chord holds until the played note goes up.\n"
-                         "Fallback: upper voices stop, the played note stays.\n"
-                         "Silence: the chord stops when the F-key is released.",
+    releaseNote.setText ("Latch: holds until the note goes up.\n"
+                         "Fallback: upper voices stop.\n"
+                         "Silence: stops with the F-key.",
                          juce::dontSendNotification);
     addAndMakeVisible (releaseNote);
     if (auto* pp = processor.apvts.getParameter (ids::polyphonic))
@@ -397,6 +399,37 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
             param->setValueNotifyingHost (param->convertTo0to1 (param->convertFrom0to1 (v)));
         }
     };
+
+    addAndMakeVisible (slotCaption);
+    slotCaption.setFont (uiFont (11.0f));
+    slotCaption.setJustificationType (juce::Justification::centredLeft);
+    slotCaption.setInterceptsMouseClicks (false, false);
+
+    addAndMakeVisible (slotBox);
+    for (int i = 0; i < slotModeLabels().size(); ++i)
+        slotBox.addItem (slotModeLabels()[i], i + 1);
+    slotBox.setTooltip ("Hold: the slot is active only while the F-key is down.\n"
+                        "Toggle: one press selects the slot and it stays active until another F-key is pressed.");
+    if (auto* sp = processor.apvts.getParameter (ids::slotMode))
+        slotBox.setSelectedId (juce::roundToInt (sp->getValue()) + 1, juce::dontSendNotification);
+    slotBox.onChange = [this]
+    {
+        if (auto* param = processor.apvts.getParameter (ids::slotMode))
+        {
+            const float v = (float) (slotBox.getSelectedId() - 1);
+            param->setValueNotifyingHost (param->convertTo0to1 (param->convertFrom0to1 (v)));
+        }
+    };
+
+    slotNote.setFont (uiFont (11.5f));
+    slotNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
+    slotNote.setJustificationType (juce::Justification::topLeft);
+    slotNote.setMinimumHorizontalScale (1.0f);
+    slotNote.setText ("Hold: while the F-key is down.\n"
+                      "Toggle: one press keeps the chord\n"
+                      "until another F-key is played.",
+                      juce::dontSendNotification);
+    addAndMakeVisible (slotNote);
 
     addAndMakeVisible (hintLabel);
     hintLabel.setInterceptsMouseClicks (false, false);
@@ -446,7 +479,8 @@ void DiscordMemoryEditor::refreshColours()
     editToggle.setColour (juce::ToggleButton::tickColourId, tmTheme::tremColour());
     polyToggle.setColour (juce::ToggleButton::tickColourId, tmTheme::panColour());
 
-    for (auto* l : { &editLabel, &polyLabel, &polyCaption, &releaseCaption, &octaveLabel })
+    for (auto* l : { &editLabel, &polyLabel, &polyCaption, &releaseCaption,
+                     &slotCaption, &octaveLabel })
         l->setColour (juce::Label::textColourId, tmTheme::textDim().brighter (0.35f));
 
     octaveLabel.setColour (juce::Label::textColourId, tmTheme::text());
@@ -465,6 +499,13 @@ void DiscordMemoryEditor::updateModeState()
         const int id = juce::jlimit (0, 2, juce::roundToInt (rp->load())) + 1;
         if (releaseBox.getSelectedId() != id)
             releaseBox.setSelectedId (id, juce::dontSendNotification);
+    }
+
+    if (auto* sp = processor.apvts.getRawParameterValue (ids::slotMode))
+    {
+        const int id = juce::jlimit (0, 1, juce::roundToInt (sp->load())) + 1;
+        if (slotBox.getSelectedId() != id)
+            slotBox.setSelectedId (id, juce::dontSendNotification);
     }
 
     if (auto* pp = processor.apvts.getRawParameterValue (ids::polyphonic))
@@ -741,33 +782,46 @@ void DiscordMemoryEditor::resized()
 
     slotList.setBounds (listArea.withTrimmedTop (18));
 
-    // Settings plate under the keyboard: control and its explanation next to it.
+    hintLabel.setBounds (keyboardArea.getX() + 6,
+                         keyboardArea.getBottom() - 16,
+                         keyboardArea.getWidth() - 12, 14);
+
+    // Settings plate under the keyboard: three controls, each with its own
+    // explanation underneath. The plate is wide enough for the text; the
+    // status hint is drawn in the header, not here.
     {
         auto s = settingsArea.reduced (14, 10);
         s.removeFromTop (12);          // caption strip drawn in paint()
 
-        polyCaption.setBounds (s.removeFromTop (14));
-        s.removeFromTop (2);
-        auto polyRow = s.removeFromTop (24);
+        auto col = s;
+        const int colGap = 14;
+
+        // Three controls side by side, explanations under the row.
+        const int w = (col.getWidth() - colGap * 2) / 3;
+        auto c1 = col.removeFromLeft (w);   col.removeFromLeft (colGap);
+        auto c2 = col.removeFromLeft (w);   col.removeFromLeft (colGap);
+        auto c3 = col;
+
+        polyCaption.setBounds (c1.removeFromTop (14));
+        c1.removeFromTop (2);
+        auto polyRow = c1.removeFromTop (24);
         polyToggle.setBounds (polyRow.removeFromLeft (46).withSizeKeepingCentre (44, 22));
         polyRow.removeFromLeft (8);
-        polyLabel.setBounds (polyRow);
-        s.removeFromTop (2);
-        polyNote.setBounds (s.removeFromTop (32));
+        polyLabel.setBounds (polyRow.withWidth (polyRow.getWidth()));
+        c1.removeFromTop (4);
+        polyNote.setBounds (c1);
 
-        s.removeFromTop (10);
+        releaseCaption.setBounds (c2.removeFromTop (14));
+        c2.removeFromTop (2);
+        releaseBox.setBounds (c2.removeFromTop (24));
+        c2.removeFromTop (4);
+        releaseNote.setBounds (c2);
 
-        releaseCaption.setBounds (s.removeFromTop (14));
-        s.removeFromTop (2);
-        releaseBox.setBounds (s.removeFromTop (24).withWidth (juce::jmax (150, s.getWidth() - 10)));
-        s.removeFromTop (2);
-        s.removeFromBottom (22);   // room for the hint line
-        releaseNote.setBounds (s.removeFromTop (juce::jmax (48, s.getHeight())));
-
-        // Status hint stays inside the plate, under the last explanation.
-        hintLabel.setBounds (settingsArea.getX() + 14,
-                             settingsArea.getBottom() - 20,
-                             settingsArea.getWidth() - 28, 14);
+        slotCaption.setBounds (c3.removeFromTop (14));
+        c3.removeFromTop (2);
+        slotBox.setBounds (c3.removeFromTop (24));
+        c3.removeFromTop (4);
+        slotNote.setBounds (c3);
     }
 
     aboutCard.setBounds (getLocalBounds().withSizeKeepingCentre (460, 250));
@@ -1445,6 +1499,9 @@ DiscordMemoryEditor::HelpCard::HelpCard (DiscordMemoryProcessor&)
                   "      the note turns into that slot's chord.\n\n"
                   "Double-click a chord in the list to type it (0 4 7 or C E G).\n"
                   "Right-click a row for Clear / Remove.\n\n"
+                  "SLOT SELECTION (Settings): Hold keeps a slot active only while its\n"
+                  "F-key is down; Toggle selects it with one press, and it stays active\n"
+                  "until another F-key is pressed.\n\n"
                   "DICE (the die button, top right): in EDIT mode it writes 3\u20134 random\n"
                   "notes within one or two octaves of the held F-key, or of the slot\n"
                   "selected in the list. Outside EDIT mode it does nothing.",

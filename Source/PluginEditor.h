@@ -247,6 +247,9 @@ private:
     juce::Label        polyCaption { {}, "POLYPHONIC INPUT" };
     juce::Label        polyNote;
     juce::Label        releaseNote;
+    juce::Label        slotCaption { {}, "SLOT SELECTION" };
+    juce::ComboBox     slotBox;
+    juce::Label        slotNote;
     juce::ComboBox     releaseBox;
     juce::Label        releaseCaption { {}, "ON SLOT RELEASE" };
     juce::Label        hintLabel;

@@ -22,6 +22,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout DiscordMemoryProcessor::crea
     l.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { ids::releaseMode, 1 },
         "On Slot Release", releaseModeLabels(), 0));
+    l.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { ids::slotMode, 1 },
+        "Slot Mode", slotModeLabels(), 0));
     addBool (l, ids::bypass, "Bypass", false);
     return l;
 }
@@ -35,6 +38,7 @@ DiscordMemoryProcessor::DiscordMemoryProcessor()
     pEditMode    = apvts.getRawParameterValue (ids::editMode);
     pPolyphonic  = apvts.getRawParameterValue (ids::polyphonic);
     pReleaseMode = apvts.getRawParameterValue (ids::releaseMode);
+    pSlotMode    = apvts.getRawParameterValue (ids::slotMode);
     pBypass      = apvts.getRawParameterValue (ids::bypass);
 }
 
@@ -119,6 +123,7 @@ void DiscordMemoryProcessor::releaseAll (juce::MidiBuffer& out, int pos)
     slotOfActive = -1;
     activeChordValid = false;
     activeChord.clear();
+    latchedChordWasValid = false;
     recBuffer.clear();
     recordSlot = -1;
 }
@@ -144,13 +149,16 @@ void DiscordMemoryProcessor::unholdKey (int note) noexcept
 
 void DiscordMemoryProcessor::refreshSlot()
 {
-    const int top = stackSize > 0 ? held[(size_t) (stackSize - 1)] : -1;
-
-    if (top != slotOfActive)
+    if (slotMode != 1 || editOn)
     {
-        slotOfActive = top;
-        activeChordValid = false;
-        activeChord.clear();
+        const int top = stackSize > 0 ? held[(size_t) (stackSize - 1)] : -1;
+
+        if (top != slotOfActive)
+        {
+            slotOfActive = top;
+            activeChordValid = false;
+            activeChord.clear();
+        }
     }
 
     if (slotOfActive < 0) return;
@@ -235,6 +243,10 @@ void DiscordMemoryProcessor::pressKey (int note)
     activeChordValid = false;
     activeChord.clear();
     refreshSlot();
+    // In toggle mode the key press sticks: the slot stays selected after the
+    // key is released, until another F-key is pressed.
+    if (slotMode == 1 && ! editOn)
+        latchedChordWasValid = activeChordValid;
 
     recBuffer.clear();
     recordSlot = editOn ? note : -1;
@@ -262,7 +274,13 @@ void DiscordMemoryProcessor::releaseKey (int note, juce::MidiBuffer& out, int po
         recordSlot = -1;
     }
 
-    if (stackSize > 0)
+    if (slotMode == 1 && ! editOn)
+    {
+        // The latched slot survives the release; the held stack is bookkeeping
+        // only. An empty latched slot keeps the keyboard on plain notes.
+        activeChordValid = latchedChordWasValid;
+    }
+    else if (stackSize > 0)
     {
         const int next = held[(size_t) (stackSize - 1)];
         slotOfActive = next;
@@ -275,6 +293,23 @@ void DiscordMemoryProcessor::releaseKey (int note, juce::MidiBuffer& out, int po
         slotOfActive = -1;
         activeChordValid = false;
         activeChord.clear();
+    }
+
+    if (slotMode == 1 && ! editOn)
+    {
+        // Toggle: the press latched this slot and the release keeps it selected.
+        // Held notes of this slot follow the release-mode setting, as before;
+        // the latch itself is restored afterwards so new notes keep the chord.
+        if (releaseMode != 0)
+        {
+            const dm::Chord savedChord = activeChord;
+            const bool savedValid = activeChordValid;
+            activeChordValid = latchedChordWasValid;
+            applyReleaseMode (note, releaseMode, out, pos);
+            activeChord = savedChord;
+            activeChordValid = savedValid;
+        }
+        return;
     }
 
     if (releaseMode != 0)
@@ -451,6 +486,7 @@ void DiscordMemoryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     const bool wantPoly    = *pPolyphonic > 0.5f;
     const bool wantBypass  = *pBypass > 0.5f;
     const int  wantRelease = juce::jlimit (0, 2, (int) pReleaseMode->load());
+    const int  wantSlot    = juce::jlimit (0, 1, (int) pSlotMode->load());
 
     juce::MidiBuffer out;
 
@@ -463,6 +499,14 @@ void DiscordMemoryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
         {
             recBuffer.clear();
             recordSlot = -1;
+            // Returning from edit mode re-reads the latched slot.
+            if (slotMode == 1 && slotOfActive >= 0)
+            {
+                activeChordValid = false;
+                activeChord.clear();
+                refreshSlot();
+                latchedChordWasValid = activeChordValid;
+            }
         }
         editPrev = wantEdit;
     }
@@ -477,6 +521,7 @@ void DiscordMemoryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     polyOn = wantPoly;
     bypassOn = wantBypass;
     releaseMode = wantRelease;
+    slotMode = wantSlot;
 
     // Editor keyboard input arrives at block start.
     uiBuffer.clear();
@@ -610,6 +655,7 @@ void DiscordMemoryProcessor::setStateInformation (const void* data, int sizeInBy
     slots.replaceAll (snap);
     activeChordValid = false;
     activeChord.clear();
+    latchedChordWasValid = false;
     slotOfActive = -1;
     recBuffer.clear();
     recordSlot = -1;
