@@ -1,32 +1,26 @@
 cmake_minimum_required(VERSION 3.22)
 
-# Pinned JUCE release. Override with -DJUCE_VERSION=<tag>.
-set(JUCE_VERSION "9.0.6" CACHE STRING "JUCE git tag to fetch")
-
 project(DiscordMemory VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# --- JUCE -------------------------------------------------------------------
-include(FetchContent)
-
-# A local checkout wins; otherwise FetchContent both downloads and adds JUCE,
-# so add_subdirectory must not be called a second time (duplicate targets).
-if (DEFINED JUCE_DIR)
-  if (NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
-    message(FATAL_ERROR "JUCE not found at '${JUCE_DIR}'.")
-  endif()
-  message(STATUS "Using local JUCE at ${JUCE_DIR}")
-  add_subdirectory("${JUCE_DIR}" JUCE)
-else()
-  message(STATUS "Fetching JUCE ${JUCE_VERSION}")
-  FetchContent_Declare(JUCE
-    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG        ${JUCE_VERSION}
-    GIT_SHALLOW    TRUE)
-  FetchContent_MakeAvailable(JUCE)
+# --- SurgeUI carries JUCE -----------------------------------------------------
+# The shared UI library is the single owner of JUCE: it either uses a local
+# checkout (JUCE_DIR) or fetches the pinned tag. The plugin must NOT add JUCE
+# again, otherwise juceaide and every module target are defined twice.
+set(SURGEUI_DIR "/home/omega9/GIT/SurgeUI" CACHE PATH "Shared SurgeUI checkout")
+if (NOT EXISTS "${SURGEUI_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "SurgeUI not found at '${SURGEUI_DIR}'.")
 endif()
+if (NOT DEFINED JUCE_DIR)
+  set(JUCE_DIR "/home/omega9/src/JUCE" CACHE PATH "JUCE checkout used by SurgeUI")
+endif()
+if (NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
+  message(FATAL_ERROR "JUCE not found at '${JUCE_DIR}'.")
+endif()
+message(STATUS "JUCE and SurgeUI come from ${SURGEUI_DIR} (JUCE: ${JUCE_DIR})")
+add_subdirectory("${SURGEUI_DIR}" SurgeUI)
 
 # --- Plugin -----------------------------------------------------------------
 # MIDI effect: audio passes through untouched, the MIDI stream is rewritten.
@@ -62,6 +56,7 @@ target_compile_definitions(DiscordMemory PRIVATE
 
 target_link_libraries(DiscordMemory PRIVATE
   juce::juce_audio_utils
+  SurgeUI
   PUBLIC
   juce::juce_recommended_config_flags
   juce::juce_recommended_lto_flags
