@@ -305,7 +305,11 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     helpButton.onClick = [this] { showHelp(); };
 
     addAndMakeVisible (diceButton);
+    diceButton.setTooltip (surge::DiceButton::tooltip);
     diceButton.onClick = [this] { rollRandom(); };
+    // Right click in the library's dice means "undo the last roll" only for the
+    // face; the plugin calls roll() itself after it changed a slot.
+    diceButton.onCancel = [] {};
 
     addAndMakeVisible (clearButton);
     clearButton.onClick = [this] { clearAll(); };
@@ -1334,47 +1338,6 @@ void DiscordMemoryEditor::IconButton::paintButton (juce::Graphics& g, bool over,
     g.drawText (glyph, b, juce::Justification::centred, false);
 }
 
-void DiscordMemoryEditor::DiceButton::paintButton (juce::Graphics& g, bool over, bool down)
-{
-    auto b = getLocalBounds().toFloat().reduced (3.0f);
-    const float side = juce::jmin (b.getWidth(), b.getHeight());
-    b = b.withSizeKeepingCentre (side, side);
-    const float corner = side * 0.22f;
-
-    juce::ColourGradient kg (tmTheme::metalHi().withAlpha (over ? 0.40f : 0.28f),
-                             b.getX(), b.getY(),
-                             tmTheme::metalLo().withAlpha (down ? 0.85f : 0.72f),
-                             b.getRight(), b.getBottom(), false);
-    g.setGradientFill (kg);
-    g.fillRoundedRectangle (b, corner);
-    g.setColour (tmTheme::stroke().brighter (over ? 0.42f : 0.18f));
-    g.drawRoundedRectangle (b.reduced (0.5f), corner, 1.2f);
-
-    const float dot = juce::jmax (1.6f, side * 0.11f);
-    auto at = [&] (int col, int row)
-    {
-        return juce::Point<float> (b.getX() + b.getWidth() * (0.26f + 0.24f * (float) col),
-                                   b.getY() + b.getHeight() * (0.26f + 0.24f * (float) row));
-    };
-    g.setColour (tmTheme::text().withMultipliedAlpha (over ? 1.0f : 0.88f));
-
-    struct P { int c, r; };
-    std::vector<P> pts;
-    switch (face)
-    {
-        case 1: pts = { {1,1} }; break;
-        case 2: pts = { {0,0}, {2,2} }; break;
-        case 3: pts = { {0,0}, {1,1}, {2,2} }; break;
-        case 4: pts = { {0,0}, {2,0}, {0,2}, {2,2} }; break;
-        case 5: pts = { {0,0}, {2,0}, {1,1}, {0,2}, {2,2} }; break;
-        default: pts = { {0,0}, {2,0}, {0,1}, {2,1}, {0,2}, {2,2} }; break;
-    }
-    for (auto& p : pts)
-    {
-        const auto c = at (p.c, p.r);
-        g.fillEllipse (c.x - dot * 0.5f, c.y - dot * 0.5f, dot, dot);
-    }
-}
 
 void DiscordMemoryEditor::TitleButton::paintButton (juce::Graphics& g, bool over, bool)
 {

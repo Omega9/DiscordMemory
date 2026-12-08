@@ -3,6 +3,7 @@
 #include "PluginProcessor.h"
 #include "ThemeCompat.h"
 #include <SurgeUI/SurgeLookAndFeel.h>
+#include <SurgeUI/DiceButton.h>
 
 // =============================================================================
 //  Discord Memory user interface.
@@ -109,16 +110,6 @@ private:
         void paintButton (juce::Graphics&, bool over, bool down) override;
     private:
         juce::String glyph;
-    };
-
-    class DiceButton final : public juce::Button
-    {
-    public:
-        DiceButton() : juce::Button ("dice") { setTooltip ("Random chord into the selected slot"); }
-        void paintButton (juce::Graphics&, bool over, bool down) override;
-        void roll() { face = 1 + juce::Random::getSystemRandom().nextInt (6); repaint(); }
-    private:
-        int face = 6;
     };
 
     class TitleButton final : public juce::Button
@@ -233,7 +224,7 @@ private:
     SlotList      slotList;
 
     TitleButton  titleButton;
-    DiceButton   diceButton;
+    surge::DiceButton diceButton;
     PlatedButton clearButton { "Clear All" };
     PlatedButton helpButton  { "Help" };
     juce::ToggleButton editToggle;
