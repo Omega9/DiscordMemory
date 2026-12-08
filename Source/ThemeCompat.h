@@ -27,13 +27,18 @@ inline juce::Colour dopplerColour() { return active().dop; }
 /** The next scheme in the library's list; also tells the ThemeManager. */
 inline void toggleScheme()
 {
+    // The library's list is built at runtime (default + theme folders), so it
+    // grows or shrinks without this file knowing.
     auto& tm = surge::ThemeManager::get();
-    const auto all = surge::Theme::all();
+    const auto& all = tm.getThemes();
+    if (all.isEmpty()) return;
+
     const auto current = tm.getTheme().name;
     int index = 0;
     for (int i = 0; i < all.size(); ++i)
         if (all[i].name == current) index = i;
-    tm.setTheme (all[(index + 1) % juce::jmax (1, all.size())]);
+
+    tm.setTheme (all[(index + 1) % all.size()]);
 }
 
 /** Plate used by the keyboard, the slot list and the settings block. */

@@ -261,8 +261,15 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     addAndMakeVisible (titleButton);
     titleButton.onClick = [this]
     {
-        aboutCard.setVisible (! aboutCard.isVisible());
-        if (aboutCard.isVisible()) aboutCard.toFront (true);
+        if (aboutCard.isVisible())
+        {
+            aboutCard.setVisible (false);
+            return;
+        }
+        helpCard.setVisible (false);
+        confirmCard.setVisible (false);
+        confirmCard.backdrop().setVisible (false);
+        aboutCard.showIn (*this, 460, 250);
     };
 
     addAndMakeVisible (keyboard);
@@ -867,9 +874,9 @@ bool DiscordMemoryEditor::keyPressed (const juce::KeyPress& key)
 // =============================================================================
 //  Keyboard: SurgeUI's piano, wired to the processor.
 // =============================================================================
-DiscordMemoryEditor::Keyboard::Keys::~Keys() = default;
 
-int DiscordMemoryEditor::Keyboard::Keys::whiteCount() const
+
+int DiscordMemoryEditor::Keys::whiteCount() const
 {
     int n = 0;
     const int low = getLowestKey();
@@ -878,7 +885,7 @@ int DiscordMemoryEditor::Keyboard::Keys::whiteCount() const
     return n;
 }
 
-int DiscordMemoryEditor::Keyboard::Keys::whiteIndex (int note) const
+int DiscordMemoryEditor::Keys::whiteIndex (int note) const
 {
     const int low = getLowestKey();
     int idx = 0;
@@ -887,19 +894,19 @@ int DiscordMemoryEditor::Keyboard::Keys::whiteIndex (int note) const
     return idx;
 }
 
-float DiscordMemoryEditor::Keyboard::Keys::whiteW() const
+float DiscordMemoryEditor::Keys::whiteW() const
 {
     // The plate is filled edge to edge: 52 white keys across the full width.
     return (float) juce::jmax (1, getWidth()) / (float) juce::jmax (1, whiteCount());
 }
 
-juce::Rectangle<float> DiscordMemoryEditor::Keyboard::Keys::whiteRect (int note) const
+juce::Rectangle<float> DiscordMemoryEditor::Keys::whiteRect (int note) const
 {
     const float w = whiteW();
     return { whiteIndex (note) * w, 0.0f, w - 1.0f, (float) getHeight() };
 }
 
-juce::Rectangle<float> DiscordMemoryEditor::Keyboard::Keys::blackRect (int note) const
+juce::Rectangle<float> DiscordMemoryEditor::Keys::blackRect (int note) const
 {
     const float w = whiteW();
     const float bw = w * 0.60f, bh = (float) getHeight() * 0.62f;
@@ -912,10 +919,13 @@ juce::Rectangle<float> DiscordMemoryEditor::Keyboard::Keys::blackRect (int note)
     return { leftWhite * w - bw * 0.5f, 0.0f, bw, bh };
 }
 
-void DiscordMemoryEditor::Keyboard::Keys::paint (juce::Graphics& g)
+void DiscordMemoryEditor::Keys::paint (juce::Graphics& g)
 {
+    if (getWidth() <= 0 || getHeight() <= 0) return;
+
     g.fillAll (tmTheme::metalLo().withAlpha (0.25f));
 
+    // Two passes: white keys first, then black ones on top.
     for (int pass = 0; pass < 2; ++pass)
     {
         const int low = getLowestKey();
@@ -933,9 +943,10 @@ void DiscordMemoryEditor::Keyboard::Keys::paint (juce::Graphics& g)
                 ? tmTheme::bg().interpolatedWith (tmTheme::panelHi(), st.held ? 0.35f : 0.62f)
                 : (st.held ? tmTheme::active().keyWhite.darker (0.22f) : tmTheme::active().keyWhite);
 
-            if (isF)        base = st.active ? tmTheme::tremColour().darker (black ? 0.30f : 0.05f)
-                                             : tmTheme::tremColour().darker (black ? 0.58f : 0.10f);
-            if (st.sounding) base = isF ? tmTheme::tremColour() : tmTheme::panColour().darker (black ? 0.40f : 0.10f);
+            if (isF)         base = st.active ? tmTheme::tremColour().darker (black ? 0.30f : 0.05f)
+                                              : tmTheme::tremColour().darker (black ? 0.58f : 0.10f);
+            if (st.sounding) base = isF ? tmTheme::tremColour()
+                                        : tmTheme::panColour().darker (black ? 0.40f : 0.10f);
             if (st.recorded) base = tmTheme::warn().darker (black ? 0.25f : 0.05f);
 
             juce::ColourGradient gr (base.brighter (black ? 0.05f : 0.0f), r.getX(), r.getY(),
@@ -973,13 +984,14 @@ void DiscordMemoryEditor::Keyboard::Keys::paint (juce::Graphics& g)
     }
 }
 
-float DiscordMemoryEditor::Keyboard::Keys::scaleFor (juce::Rectangle<float>) const { return 1.0f; }
-
 DiscordMemoryEditor::Keyboard::Keyboard (DiscordMemoryProcessor& p) : proc (p)
 {
     addAndMakeVisible (keys);
+    keys.setBounds (getLocalBounds());
     keys.setVisibleKeys (dm::kVisibleKeys);
     keys.setLowestKey (dm::kDefaultLowestKey);
+
+    keys.setInterceptsMouseClicks (true, false);
 
     keys.onNotePlayed = [this] (int note, bool on)
     {
@@ -998,6 +1010,12 @@ DiscordMemoryEditor::Keyboard::Keyboard (DiscordMemoryProcessor& p) : proc (p)
         auto st = stateFor (note);
         return st;
     };
+}
+
+void DiscordMemoryEditor::Keyboard::resized()
+{
+    keys.setBounds (getLocalBounds());
+    keys.toFront (false);
 }
 
 void DiscordMemoryEditor::Keyboard::setLowestKey (int note)

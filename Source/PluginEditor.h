@@ -32,7 +32,22 @@ private:
     // --- Keyboard ------------------------------------------------------------
     // The keyboard itself is SurgeUI's; this is only the plugin's wiring:
     // clicks play through the processor, right-click marks an F-key, and the
-    // per-key state comes from the processor's published masks.
+    // per-key state comes from the processor's published masks. SurgeUI draws
+    // a centred fixed-width key zone, so the subclass below only overrides
+    // the geometry to fill the plate edge to edge as before.
+    class Keys final : public surge::PianoKeyboard
+    {
+    public:
+        void paint (juce::Graphics&) override;
+        juce::Rectangle<float> whiteRect (int note) const;
+        juce::Rectangle<float> blackRect (int note) const;
+
+    private:
+        float whiteW() const;
+        int whiteCount() const;
+        int whiteIndex (int note) const;
+    };
+
     class Keyboard final : public juce::Component
     {
     public:
@@ -41,6 +56,12 @@ private:
         void setLowestKey (int note);
         int  getLowestKey() const;
 
+        // The keys must cover the whole wrapper; without this they stay 0x0.
+        void resized() override;
+
+        Keys keys;
+
+        /** Asks before removing a mark from a key that holds a chord. */
         std::function<bool (int)> confirmRemove;
 
     private:
@@ -48,27 +69,6 @@ private:
         surge::PianoKeyboard::KeyState stateFor (int note) const;
 
         DiscordMemoryProcessor& proc;
-        // SurgeUI's keyboard draws a centred, fixed-width key zone (max 26 px
-        // per white key); the plugin needs keys to fill the plate edge to edge,
-        // so this thin subclass changes only the geometry and the octave labels.
-        class Keys final : public surge::PianoKeyboard
-        {
-        public:
-            ~Keys() override;
-            float scaleFor (juce::Rectangle<float> keyArea) const;
-            void applyKeyWidth() { repaint(); }
-        protected:
-            void paint (juce::Graphics&) override;
-        private:
-            void geometry (juce::Graphics&) const;
-            float whiteW() const;
-            juce::Rectangle<float> whiteRect (int note) const;
-            juce::Rectangle<float> blackRect (int note) const;
-            int whiteCount() const;
-            int whiteIndex (int note) const;
-        };
-
-        Keys keys;
     };
 
     // --- Slot list: one editable text row per F-key --------------------------
