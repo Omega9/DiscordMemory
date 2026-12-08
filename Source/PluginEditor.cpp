@@ -733,19 +733,26 @@ void DiscordMemoryEditor::resized()
         }
         h.removeFromLeft (10);
 
-        // Right cluster, flush with the right margin: Help | Clear All | Dice.
-        // Built right to left so the last item always touches the margin.
-        // Widths stay as they were; only the height follows the Dice button.
-        diceButton.setBounds (h.removeFromRight (38).reduced (2));
-        // Dice paints a square inside its bounds (see DiceButton::paintButton),
-        // so the two text buttons take that visible side as their height and
-        // keep their own widths. Vertical size matches Dice, nothing else moves.
-        const auto db = diceButton.getLocalBounds().toFloat().reduced (3.0f);
-        const int faceH = juce::roundToInt (juce::jmin (db.getWidth(), db.getHeight()));
-        h.removeFromRight (10);
-        clearButton.setBounds (h.removeFromRight (100).withSizeKeepingCentre (100, faceH));
-        h.removeFromRight (10);
-        helpButton.setBounds (h.removeFromRight (68).withSizeKeepingCentre (68, faceH));
+        // Right cluster, built right to left so the last item touches the
+        // margin: dice, then Clear All and Help. All three use the SurgeUI
+        // plate (square buttonSize, buttonGap) and therefore look identical.
+        {
+            const int side = juce::jmin (surge::Defaults::buttonSize, h.getHeight());
+            const int gap  = surge::Defaults::buttonGap;
+            const int y    = h.getCentreY() - side / 2;
+
+            diceButton.setBounds (h.getRight() - side, y, side, side);
+            h.setRight (diceButton.getX());
+
+            const int clearW = 100, helpW = 68;
+            h.removeFromRight (gap);
+            clearButton.setBounds (h.getRight() - clearW, y, clearW, side);
+            h.setRight (clearButton.getX());
+
+            h.removeFromRight (gap);
+            helpButton.setBounds (h.getRight() - helpW, y, helpW, side);
+            h.setRight (helpButton.getX());
+        }
 
         // EDIT MODE sits in the gap between the wordmark and the buttons,
         // centred in that free space. The buttons above are untouched.
@@ -898,6 +905,33 @@ float DiscordMemoryEditor::Keys::whiteW() const
 {
     // The plate is filled edge to edge: 52 white keys across the full width.
     return (float) juce::jmax (1, getWidth()) / (float) juce::jmax (1, whiteCount());
+}
+
+int DiscordMemoryEditor::Keys::noteAt (juce::Point<float> p) const
+{
+    if (getWidth() <= 0) return -1;
+
+    const int low = getLowestKey();
+
+    // Black keys first: they sit on top and steal the click from the white key.
+    for (int i = 0; i < dm::kVisibleKeys; ++i)
+    {
+        const int n = low + i;
+        if (dm::isBlackKey (n) && blackRect (n).contains (p))
+            return n;
+    }
+
+    const float w = whiteW();
+    const int wi = juce::jlimit (0, juce::jmax (0, whiteCount() - 1), (int) (p.x / w));
+
+    int seen = 0;
+    for (int i = 0; i < dm::kVisibleKeys; ++i)
+    {
+        const int n = low + i;
+        if (dm::isBlackKey (n)) continue;
+        if (seen++ == wi) return n;
+    }
+    return -1;
 }
 
 juce::Rectangle<float> DiscordMemoryEditor::Keys::whiteRect (int note) const
@@ -1287,15 +1321,23 @@ void DiscordMemoryEditor::SlotList::paint (juce::Graphics& g)
 // =============================================================================
 void DiscordMemoryEditor::PlatedButton::paintButton (juce::Graphics& g, bool over, bool down)
 {
-    auto b = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (down ? tmTheme::metalLo().withAlpha (0.9f)
-                      : tmTheme::panelHi().withAlpha (over ? 0.95f : 0.75f));
-    g.fillRoundedRectangle (b, 4.0f);
-    g.setColour (tmTheme::stroke().brighter (over ? 0.35f : 0.12f));
-    g.drawRoundedRectangle (b, 4.0f, 1.0f);
-    g.setColour (tmTheme::text().withMultipliedAlpha (over ? 1.0f : 0.85f));
+    // Same plate as every header button and the DICE: SurgeLookAndFeel's
+    // buttonPlate(), radius 7 and the btn gradient. Only the caption differs.
+    const auto t = surge::ThemeManager::get().getTheme();
+    const auto b = surge::SurgeLookAndFeel::buttonPlate (*this);
+
+    juce::ColourGradient bg (t.btn.brighter (over ? 0.18f : 0.05f), b.getX(), b.getY(),
+                             t.btn.darker (down ? 0.35f : 0.10f), b.getX(), b.getBottom(), false);
+    g.setGradientFill (bg);
+    g.fillRoundedRectangle (b, 7.0f);
+    g.setColour (t.stroke);
+    g.drawRoundedRectangle (b, 7.0f, 1.0f);
+    g.setColour (t.metalHi.withAlpha (0.08f));
+    g.drawRoundedRectangle (b.reduced (1.5f), 6.0f, 1.0f);
+
+    g.setColour (t.text.withMultipliedAlpha (over ? 1.0f : 0.88f));
     g.setFont (uiFont (12.0f));
-    g.drawText (text, b, juce::Justification::centred, false);
+    g.drawFittedText (text, b.toNearestInt(), juce::Justification::centred, 1, 0.9f);
 }
 
 DiscordMemoryEditor::IconButton::IconButton (const juce::String& name, const juce::String& g)

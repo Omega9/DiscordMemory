@@ -39,6 +39,11 @@ private:
     {
     public:
         void paint (juce::Graphics&) override;
+
+        // Hit testing must use the same geometry as paint(): the library's
+        // noteAt() assumes its own centred, narrower key zone.
+        int noteAt (juce::Point<float>) const override;
+
         juce::Rectangle<float> whiteRect (int note) const;
         juce::Rectangle<float> blackRect (int note) const;
 
