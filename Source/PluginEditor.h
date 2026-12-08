@@ -5,6 +5,7 @@
 #include <SurgeUI/SurgeLookAndFeel.h>
 #include <SurgeUI/DiceButton.h>
 #include <SurgeUI/CardOverlay.h>
+#include <SurgeUI/PianoKeyboard.h>
 
 // =============================================================================
 //  Discord Memory user interface.
@@ -29,35 +30,45 @@ public:
 
 private:
     // --- Keyboard ------------------------------------------------------------
-    class PianoKeyboard final : public juce::Component
+    // The keyboard itself is SurgeUI's; this is only the plugin's wiring:
+    // clicks play through the processor, right-click marks an F-key, and the
+    // per-key state comes from the processor's published masks.
+    class Keyboard final : public juce::Component
     {
     public:
-        explicit PianoKeyboard (DiscordMemoryProcessor&);
-        void paint (juce::Graphics&) override;
-        void mouseDown (const juce::MouseEvent&) override;
-        void mouseDrag (const juce::MouseEvent&) override;
-        void mouseUp (const juce::MouseEvent&) override;
-        void mouseMove (const juce::MouseEvent&) override;
-        void mouseExit (const juce::MouseEvent&) override;
+        explicit Keyboard (DiscordMemoryProcessor&);
 
         void setLowestKey (int note);
-        int  getLowestKey() const noexcept { return lowestKey; }
-
-        int  noteAt (juce::Point<float>) const;
-        juce::Rectangle<float> whiteKeyArea (int note) const;
-        juce::Rectangle<float> blackKeyArea (int note) const;
+        int  getLowestKey() const;
 
         std::function<bool (int)> confirmRemove;
 
     private:
-        int     whiteKeyCount() const;
-        int     whiteKeyIndex (int note) const;
-        void    toggleFunctional (int note);
+        void toggleFunctional (int note);
+        surge::PianoKeyboard::KeyState stateFor (int note) const;
 
         DiscordMemoryProcessor& proc;
-        int  lowestKey = dm::kDefaultLowestKey;
-        int  hoveredNote = -1;
-        int  mouseNote = -1;
+        // SurgeUI's keyboard draws a centred, fixed-width key zone (max 26 px
+        // per white key); the plugin needs keys to fill the plate edge to edge,
+        // so this thin subclass changes only the geometry and the octave labels.
+        class Keys final : public surge::PianoKeyboard
+        {
+        public:
+            ~Keys() override;
+            float scaleFor (juce::Rectangle<float> keyArea) const;
+            void applyKeyWidth() { repaint(); }
+        protected:
+            void paint (juce::Graphics&) override;
+        private:
+            void geometry (juce::Graphics&) const;
+            float whiteW() const;
+            juce::Rectangle<float> whiteRect (int note) const;
+            juce::Rectangle<float> blackRect (int note) const;
+            int whiteCount() const;
+            int whiteIndex (int note) const;
+        };
+
+        Keys keys;
     };
 
     // --- Slot list: one editable text row per F-key --------------------------
@@ -239,7 +250,7 @@ private:
     DiscordMemoryProcessor& processor;
     surge::SurgeLookAndFeel lnf;
 
-    PianoKeyboard keyboard;
+    Keyboard keyboard;
     SlotList      slotList;
 
     TitleButton  titleButton;

@@ -30,13 +30,6 @@ juce::String dot()
     return juce::String::charToString ((juce::juce_wchar) 0x2022);
 }
 
-bool bitSet (uint64_t a, uint64_t b, int note) noexcept
-{
-    if (note < 0 || note > 127) return false;
-    return note < 64 ? ((a >> note) & 1ull) != 0ull
-                     : ((b >> (note - 64)) & 1ull) != 0ull;
-}
-
 // -----------------------------------------------------------------------------
 //  Mandala logo: the Principia Discordia page-43 figure, recoloured to the
 //  interface palette. Geometry is parsed once and flipped so that y grows down.
@@ -721,7 +714,16 @@ void DiscordMemoryEditor::resized()
     headerArea = area.removeFromTop (juce::roundToInt ((float) kHeaderH * (float) getHeight() / kBaseH));
     {
         auto h = headerArea.reduced (18, 8);
-        titleButton.setBounds (h.removeFromLeft (juce::jmin (360, h.getWidth() / 2)));
+        {
+            // Size the title block from the real text width at this window
+            // size, so "Discord Memory" is never cut by the button bounds.
+            const float titleFontH = juce::jlimit (24.0f, 42.0f, (float) headerArea.getHeight() * 0.52f);
+            const auto tf = serifFont (titleFontH, true);
+            const float glyph = juce::jlimit (24.0f, 50.0f, (float) headerArea.getHeight() * 0.84f);
+            const int need = 2 + juce::roundToInt (glyph) + juce::roundToInt (glyph * 0.22f)
+                             + juce::GlyphArrangement::getStringWidthInt (tf, "Discord Memory") + 16;
+            titleButton.setBounds (h.removeFromLeft (juce::jmin (need, h.getWidth() / 2)));
+        }
         h.removeFromLeft (10);
 
         // Right cluster, flush with the right margin: Help | Clear All | Dice.
@@ -863,83 +865,170 @@ bool DiscordMemoryEditor::keyPressed (const juce::KeyPress& key)
 }
 
 // =============================================================================
-//  PianoKeyboard
+//  Keyboard: SurgeUI's piano, wired to the processor.
 // =============================================================================
-DiscordMemoryEditor::PianoKeyboard::PianoKeyboard (DiscordMemoryProcessor& p) : proc (p)
-{
-    setInterceptsMouseClicks (true, false);
-    setMouseCursor (juce::MouseCursor::PointingHandCursor);
-}
+DiscordMemoryEditor::Keyboard::Keys::~Keys() = default;
 
-void DiscordMemoryEditor::PianoKeyboard::setLowestKey (int note)
-{
-    lowestKey = juce::jlimit (dm::kMinLowestKey, dm::kMaxLowestKey, note);
-    repaint();
-}
-
-int DiscordMemoryEditor::PianoKeyboard::whiteKeyCount() const
+int DiscordMemoryEditor::Keyboard::Keys::whiteCount() const
 {
     int n = 0;
+    const int low = getLowestKey();
     for (int i = 0; i < dm::kVisibleKeys; ++i)
-        if (! dm::isBlackKey (lowestKey + i)) ++n;
+        if (! dm::isBlackKey (low + i)) ++n;
     return n;
 }
 
-int DiscordMemoryEditor::PianoKeyboard::whiteKeyIndex (int note) const
+int DiscordMemoryEditor::Keyboard::Keys::whiteIndex (int note) const
 {
+    const int low = getLowestKey();
     int idx = 0;
-    for (int i = lowestKey; i < note && i < lowestKey + dm::kVisibleKeys; ++i)
+    for (int i = low; i < note && i < low + dm::kVisibleKeys; ++i)
         if (! dm::isBlackKey (i)) ++idx;
     return idx;
 }
 
-juce::Rectangle<float> DiscordMemoryEditor::PianoKeyboard::whiteKeyArea (int note) const
+float DiscordMemoryEditor::Keyboard::Keys::whiteW() const
 {
-    const int total = whiteKeyCount();
-    if (total <= 0) return {};
-    const float w = (float) getWidth() / (float) total;
-    return { whiteKeyIndex (note) * w, 0.0f, w - 1.0f, (float) getHeight() };
+    // The plate is filled edge to edge: 52 white keys across the full width.
+    return (float) juce::jmax (1, getWidth()) / (float) juce::jmax (1, whiteCount());
 }
 
-juce::Rectangle<float> DiscordMemoryEditor::PianoKeyboard::blackKeyArea (int note) const
+juce::Rectangle<float> DiscordMemoryEditor::Keyboard::Keys::whiteRect (int note) const
 {
-    const int total = whiteKeyCount();
-    if (total <= 0) return {};
-    const float w = (float) getWidth() / (float) total;
-    const float bw = w * 0.60f;
-    const float bh = getHeight() * 0.62f;
+    const float w = whiteW();
+    return { whiteIndex (note) * w, 0.0f, w - 1.0f, (float) getHeight() };
+}
+
+juce::Rectangle<float> DiscordMemoryEditor::Keyboard::Keys::blackRect (int note) const
+{
+    const float w = whiteW();
+    const float bw = w * 0.60f, bh = (float) getHeight() * 0.62f;
 
     int leftWhite = 0;
-    for (int i = lowestKey; i < note; ++i)
+    const int low = getLowestKey();
+    for (int i = low; i < note; ++i)
         if (! dm::isBlackKey (i)) ++leftWhite;
 
     return { leftWhite * w - bw * 0.5f, 0.0f, bw, bh };
 }
 
-int DiscordMemoryEditor::PianoKeyboard::noteAt (juce::Point<float> p) const
+void DiscordMemoryEditor::Keyboard::Keys::paint (juce::Graphics& g)
 {
-    const int total = whiteKeyCount();
-    if (total <= 0 || p.x < 0.0f || p.x > (float) getWidth()) return -1;
-    const float w = (float) getWidth() / (float) total;
+    g.fillAll (tmTheme::metalLo().withAlpha (0.25f));
 
-    for (int i = 0; i < dm::kVisibleKeys; ++i)
+    for (int pass = 0; pass < 2; ++pass)
     {
-        const int n = lowestKey + i;
-        if (dm::isBlackKey (n) && blackKeyArea (n).contains (p))
-            return n;
-    }
+        const int low = getLowestKey();
+        for (int i = 0; i < dm::kVisibleKeys; ++i)
+        {
+            const int n = low + i;
+            const bool black = dm::isBlackKey (n);
+            if ((pass == 0) == black) continue;
 
-    int wi = juce::jlimit (0, total - 1, (int) (p.x / w));
-    for (int i = 0; i < dm::kVisibleKeys; ++i)
-    {
-        const int n = lowestKey + i;
-        if (dm::isBlackKey (n)) continue;
-        if (wi-- == 0) return n;
+            const auto st   = keyState ? keyState (n) : surge::PianoKeyboard::KeyState {};
+            const bool isF  = isMarked && isMarked (n);
+            const auto r    = black ? blackRect (n) : whiteRect (n);
+
+            juce::Colour base = black
+                ? tmTheme::bg().interpolatedWith (tmTheme::panelHi(), st.held ? 0.35f : 0.62f)
+                : (st.held ? tmTheme::active().keyWhite.darker (0.22f) : tmTheme::active().keyWhite);
+
+            if (isF)        base = st.active ? tmTheme::tremColour().darker (black ? 0.30f : 0.05f)
+                                             : tmTheme::tremColour().darker (black ? 0.58f : 0.10f);
+            if (st.sounding) base = isF ? tmTheme::tremColour() : tmTheme::panColour().darker (black ? 0.40f : 0.10f);
+            if (st.recorded) base = tmTheme::warn().darker (black ? 0.25f : 0.05f);
+
+            juce::ColourGradient gr (base.brighter (black ? 0.05f : 0.0f), r.getX(), r.getY(),
+                                     base.darker (black ? 0.22f : 0.16f), r.getX(), r.getBottom(), false);
+            g.setGradientFill (gr);
+            g.fillRect (r);
+
+            if (black)
+            {
+                g.setColour (isF ? tmTheme::tremColour().withAlpha (0.9f)
+                                 : tmTheme::metalHi().withAlpha (0.16f));
+                g.drawRect (r.reduced (0.5f), 1.0f);
+            }
+            else
+            {
+                g.setColour (tmTheme::metalLo().withAlpha (0.60f));
+                g.drawVerticalLine (juce::roundToInt (r.getRight()), r.getY(), r.getBottom());
+
+                if (n % 12 == 0)
+                {
+                    g.setColour ((isF || st.sounding) ? tmTheme::bg().withAlpha (0.85f)
+                                                      : tmTheme::panelHi().withAlpha (0.80f));
+                    g.setFont (uiFont (9.0f));
+                    g.drawText (dm::noteName (n), r.withTrimmedBottom (2.0f).removeFromBottom (11.0f),
+                                juce::Justification::centred, false);
+                }
+            }
+
+            if (st.recorded)
+            {
+                g.setColour (tmTheme::warn());
+                g.fillRect (r.withHeight (3.0f));
+            }
+        }
     }
-    return lowestKey;
 }
 
-void DiscordMemoryEditor::PianoKeyboard::toggleFunctional (int note)
+float DiscordMemoryEditor::Keyboard::Keys::scaleFor (juce::Rectangle<float>) const { return 1.0f; }
+
+DiscordMemoryEditor::Keyboard::Keyboard (DiscordMemoryProcessor& p) : proc (p)
+{
+    addAndMakeVisible (keys);
+    keys.setVisibleKeys (dm::kVisibleKeys);
+    keys.setLowestKey (dm::kDefaultLowestKey);
+
+    keys.onNotePlayed = [this] (int note, bool on)
+    {
+        if (on) proc.uiNoteOn (note, 0.8f);
+        else    proc.uiNoteOff (note);
+    };
+
+    keys.onKeyMarked = [this] (int note) { toggleFunctional (note); };
+
+    keys.isMarked = [this] (int note) { return proc.slots.isFunctional (note); };
+
+    // Everything the plugin used to paint by hand lives in the per-key state:
+    // held keys, the output chord, the chord being recorded and the slot key.
+    keys.keyState = [this] (int note)
+    {
+        auto st = stateFor (note);
+        return st;
+    };
+}
+
+void DiscordMemoryEditor::Keyboard::setLowestKey (int note)
+{
+    keys.setLowestKey (juce::jlimit (dm::kMinLowestKey, dm::kMaxLowestKey, note));
+}
+
+int DiscordMemoryEditor::Keyboard::getLowestKey() const
+{
+    return keys.getLowestKey();
+}
+
+surge::PianoKeyboard::KeyState DiscordMemoryEditor::Keyboard::stateFor (int note) const
+{
+    surge::PianoKeyboard::KeyState st;
+
+    auto bit = [] (uint64_t lo, uint64_t hi, int n)
+    {
+        const auto m = (n < 64) ? lo : hi;
+        return ((m >> (n & 63)) & 1u) != 0;
+    };
+
+    st.held     = bit (proc.viewHeld[0].load(),   proc.viewHeld[1].load(),   note);
+    st.sounding = bit (proc.viewOutput[0].load(), proc.viewOutput[1].load(), note);
+    st.recorded = bit (proc.viewRecord[0].load(), proc.viewRecord[1].load(),
+                       note) || note == proc.viewRecordSlot.load();
+    st.active   = (note == proc.viewActiveSlot.load());
+    return st;
+}
+
+void DiscordMemoryEditor::Keyboard::toggleFunctional (int note)
 {
     if (note < 0) return;
 
@@ -954,144 +1043,7 @@ void DiscordMemoryEditor::PianoKeyboard::toggleFunctional (int note)
     {
         proc.slots.setFunctional (note, true);
     }
-    repaint();
-}
-
-void DiscordMemoryEditor::PianoKeyboard::mouseDown (const juce::MouseEvent& e)
-{
-    const int note = noteAt (e.position);
-    if (note < 0) return;
-
-    if (e.mods.isPopupMenu())
-    {
-        toggleFunctional (note);
-        return;
-    }
-
-    mouseNote = note;
-    proc.uiNoteOn (note, 0.8f);
-    repaint();
-}
-
-void DiscordMemoryEditor::PianoKeyboard::mouseDrag (const juce::MouseEvent& e)
-{
-    const int note = noteAt (e.position);
-
-    if (note >= 0 && note != mouseNote)
-    {
-        if (mouseNote >= 0) proc.uiNoteOff (mouseNote);
-        mouseNote = note;
-        proc.uiNoteOn (note, 0.8f);
-    }
-    hoveredNote = note;
-    repaint();
-}
-
-void DiscordMemoryEditor::PianoKeyboard::mouseUp (const juce::MouseEvent&)
-{
-    if (mouseNote >= 0) proc.uiNoteOff (mouseNote);
-    mouseNote = -1;
-    repaint();
-}
-
-void DiscordMemoryEditor::PianoKeyboard::mouseMove (const juce::MouseEvent& e)
-{
-    const int note = noteAt (e.position);
-    if (note != hoveredNote) { hoveredNote = note; repaint(); }
-}
-
-void DiscordMemoryEditor::PianoKeyboard::mouseExit (const juce::MouseEvent&)
-{
-    if (hoveredNote >= 0) { hoveredNote = -1; repaint(); }
-}
-
-void DiscordMemoryEditor::PianoKeyboard::paint (juce::Graphics& g)
-{
-    const auto bounds = getLocalBounds().toFloat();
-    if (bounds.isEmpty()) return;
-
-    g.setColour (tmTheme::metalLo().withAlpha (0.25f));
-    g.fillRoundedRectangle (bounds.expanded (2.0f), 4.0f);
-
-    const auto held0 = proc.viewHeld[0].load(),   held1 = proc.viewHeld[1].load();
-    const auto out0  = proc.viewOutput[0].load(), out1  = proc.viewOutput[1].load();
-    const auto rec0  = proc.viewRecord[0].load(), rec1  = proc.viewRecord[1].load();
-
-    const int active = proc.viewActiveSlot.load();
-    const int recSlot = proc.viewRecordSlot.load();
-
-    for (int i = 0; i < dm::kVisibleKeys; ++i)
-    {
-        const int n = lowestKey + i;
-        if (dm::isBlackKey (n)) continue;
-
-        auto r = whiteKeyArea (n);
-        const bool isF     = proc.slots.isFunctional (n);
-        const bool isOut   = bitSet (out0, out1, n);
-        const bool isRec   = bitSet (rec0, rec1, n);
-        const bool activeF = (n == active);
-        const bool isHeld  = bitSet (held0, held1, n);
-
-        juce::Colour top = tmTheme::text().withMultipliedBrightness (isHeld ? 0.72f : 0.93f);
-
-        if (isF)   top = activeF ? tmTheme::tremColour()
-                                 : tmTheme::tremColour().withMultipliedBrightness (0.66f);
-        if (isOut) top = isF ? tmTheme::tremColour() : tmTheme::panColour().withMultipliedBrightness (0.80f);
-        if (isRec) top = tmTheme::warn().withMultipliedBrightness (0.90f);
-        if (n == hoveredNote) top = top.brighter (0.10f);
-
-        juce::ColourGradient gr (top, r.getX(), r.getY(), top.darker (0.16f), r.getX(), r.getBottom(), false);
-        g.setGradientFill (gr);
-        g.fillRect (r);
-
-        g.setColour (tmTheme::metalLo().withAlpha (0.60f));
-        g.drawVerticalLine (juce::roundToInt (r.getRight()), r.getY(), r.getBottom());
-
-        if (n % 12 == 0)
-        {
-            g.setColour ((isF || isOut) ? tmTheme::bg().withAlpha (0.85f)
-                                        : tmTheme::panelHi().withAlpha (0.80f));
-            g.setFont (uiFont (9.0f));
-            g.drawText (dm::noteName (n), r.withTrimmedBottom (2.0f).removeFromBottom (11.0f),
-                        juce::Justification::centred, false);
-        }
-    }
-
-    for (int i = 0; i < dm::kVisibleKeys; ++i)
-    {
-        const int n = lowestKey + i;
-        if (! dm::isBlackKey (n)) continue;
-
-        auto r = blackKeyArea (n);
-        const bool isF     = proc.slots.isFunctional (n);
-        const bool isOut   = bitSet (out0, out1, n);
-        const bool isRec   = bitSet (rec0, rec1, n);
-        const bool activeF = (n == active);
-        const bool isHeld  = bitSet (held0, held1, n);
-
-        juce::Colour base = tmTheme::bg().interpolatedWith (tmTheme::panelHi(), isHeld ? 0.35f : 0.62f);
-        if (isF)   base = activeF ? tmTheme::tremColour().darker (0.30f)
-                                  : tmTheme::tremColour().darker (0.58f);
-        if (isOut) base = isF ? tmTheme::tremColour().darker (0.30f)
-                              : tmTheme::panColour().darker (0.40f);
-        if (isRec) base = tmTheme::warn().darker (0.25f);
-        if (n == hoveredNote) base = base.brighter (0.12f);
-
-        juce::ColourGradient gr (base.brighter (0.05f), r.getX(), r.getY(),
-                                 base.darker (0.22f), r.getX(), r.getBottom(), false);
-        g.setGradientFill (gr);
-        g.fillRoundedRectangle (r, 2.0f);
-        g.setColour (isF ? tmTheme::tremColour().withAlpha (0.9f)
-                         : tmTheme::metalHi().withAlpha (0.16f));
-        g.drawRoundedRectangle (r.reduced (0.5f), 2.0f, 1.0f);
-    }
-
-    if (recSlot >= lowestKey && recSlot < lowestKey + dm::kVisibleKeys)
-    {
-        auto r = dm::isBlackKey (recSlot) ? blackKeyArea (recSlot) : whiteKeyArea (recSlot);
-        g.setColour (tmTheme::warn());
-        g.fillRect (r.withHeight (3.0f));
-    }
+    keys.repaint();
 }
 
 // =============================================================================

@@ -20,7 +20,9 @@ if (NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
   message(FATAL_ERROR "JUCE not found at '${JUCE_DIR}'.")
 endif()
 message(STATUS "JUCE and SurgeUI come from ${SURGEUI_DIR} (JUCE: ${JUCE_DIR})")
-add_subdirectory("${SURGEUI_DIR}" SurgeUI)
+# The demo app inside SurgeUI is not part of the plugin build.
+set(SURGEUI_BUILD_DEMO OFF CACHE BOOL "Skip the SurgeUI demo app" FORCE)
+add_subdirectory("${SURGEUI_DIR}" SurgeUI EXCLUDE_FROM_ALL)
 
 # --- Plugin -----------------------------------------------------------------
 # MIDI effect: audio passes through untouched, the MIDI stream is rewritten.
