@@ -435,7 +435,7 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     aboutCard.onSchemeToggle = [this]
     {
         tmTheme::toggleScheme();
-        lnf.refreshPalette();
+        lnf.applyTheme (surge::ThemeManager::get().getTheme());
         refreshColours();
         aboutCard.applyScheme();
         repaint();
@@ -462,7 +462,7 @@ void DiscordMemoryEditor::valueTreePropertyChanged (juce::ValueTree&, const juce
 
 void DiscordMemoryEditor::refreshColours()
 {
-    lnf.refreshPalette();
+    lnf.applyTheme (surge::ThemeManager::get().getTheme());
 
     editToggle.setColour (juce::ToggleButton::tickColourId, tmTheme::tremColour());
     polyToggle.setColour (juce::ToggleButton::tickColourId, tmTheme::panColour());

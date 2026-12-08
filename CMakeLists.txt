@@ -42,7 +42,7 @@ target_sources(DiscordMemory PRIVATE
   Source/PluginEditor.cpp
   Source/PluginProcessor.h
   Source/PluginEditor.h
-  Source/LookAndFeel.h)
+  Source/ThemeCompat.h)
 
 target_compile_definitions(DiscordMemory PRIVATE
   JucePlugin_Name="Discord Memory"

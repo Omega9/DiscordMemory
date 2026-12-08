@@ -1,7 +1,8 @@
 #pragma once
 
 #include "PluginProcessor.h"
-#include "LookAndFeel.h"
+#include "ThemeCompat.h"
+#include <SurgeUI/SurgeLookAndFeel.h>
 
 // =============================================================================
 //  Discord Memory user interface.
@@ -226,7 +227,7 @@ private:
     void valueTreePropertyChanged (juce::ValueTree&, const juce::Identifier&) override;
 
     DiscordMemoryProcessor& processor;
-    TMLookAndFeel lnf;
+    surge::SurgeLookAndFeel lnf;
 
     PianoKeyboard keyboard;
     SlotList      slotList;
