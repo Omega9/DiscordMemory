@@ -4,6 +4,7 @@
 #include "ThemeCompat.h"
 #include <SurgeUI/SurgeLookAndFeel.h>
 #include <SurgeUI/DiceButton.h>
+#include <SurgeUI/CardOverlay.h>
 
 // =============================================================================
 //  Discord Memory user interface.
@@ -153,49 +154,67 @@ private:
         juce::String text;
     };
 
-    // Modal confirmation, drawn in the plugin palette instead of the host's.
-    class ConfirmCard final : public juce::Component
+    // Modal confirmation: the frame, insets and click rules come from
+    // surge::CardOverlay, only the content is this plugin's.
+    class ConfirmCard final : public surge::CardOverlay
     {
     public:
         ConfirmCard();
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        void show (const juce::String& title, const juce::String& message,
-                   const juce::String& ok, const juce::String& cancel,
-                   std::function<void (bool)> cb);
-        void mouseDown (const juce::MouseEvent&) override;
-        std::function<void()> onCancel;
+        void ask (const juce::String& title, const juce::String& message,
+                  const juce::String& ok, const juce::String& cancel,
+                  std::function<void (bool)> cb);
+        juce::Component& backdrop() noexcept { return shade; }
+
+        /** The card was closed without an answer: report "cancel" to the host
+            dialog that is waiting for it. Safe when no dialog is pending. */
+        void cancelPending()
+        {
+            auto cb = callback;
+            callback = {};
+            if (cb) cb (false);
+        }
+
+    protected:
+        void layoutContent (juce::Rectangle<int>) override;
+        void paintContent (juce::Graphics&) override;
+        bool handleClick (const juce::Point<int>&) override;
 
     private:
+        // Full-size darkening layer behind the card, kept out of the card's
+        // own bounds so the tunnel still reaches it.
+        struct Shade final : public juce::Component
+        {
+            void paint (juce::Graphics&) override {}
+        };
+        Shade shade;
         juce::Label titleLabel, messageLabel;
         PlatedButton okButton { "OK" }, cancelButton { "Cancel" };
         std::function<void (bool)> callback;
     };
 
     // Help: the whole algorithm in one plate.
-    class HelpCard final : public juce::Component
+    class HelpCard final : public surge::CardOverlay
     {
     public:
         explicit HelpCard (DiscordMemoryProcessor&);
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        void mouseDown (const juce::MouseEvent&) override;
-        std::function<void()> onClose;
+    protected:
+        void layoutContent (juce::Rectangle<int>) override;
+        void paintContent (juce::Graphics&) override;
     private:
         juce::Label body;
     };
 
-    class AboutCard final : public juce::Component
+    class AboutCard final : public surge::CardOverlay
     {
     public:
         AboutCard();
-        void paint (juce::Graphics&) override;
-        void resized() override;
-        void mouseDown (const juce::MouseEvent&) override;
-
-        std::function<void()> onClose;
         std::function<void()> onSchemeToggle;
         void applyScheme();
+
+    protected:
+        void layoutContent (juce::Rectangle<int>) override;
+        void paintContent (juce::Graphics&) override;
+        bool handleClick (const juce::Point<int>&) override;
 
     private:
         juce::Label  info, prefix;

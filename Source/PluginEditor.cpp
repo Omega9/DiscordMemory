@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <SurgeUI/Defaults.h>
 #include <juce_graphics/juce_graphics.h>
 
 using namespace dm;
@@ -429,7 +430,12 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     hintLabel.setJustificationType (juce::Justification::centredLeft);
 
     addChildComponent (confirmCard);
-    confirmCard.onCancel = [this] { confirmCard.setVisible (false); };
+    confirmCard.onClose = [this]
+    {
+        confirmCard.setVisible (false);
+        confirmCard.backdrop().setVisible (false);
+        confirmCard.cancelPending();
+    };
 
     addChildComponent (helpCard);
     helpCard.onClose = [this] { helpCard.setVisible (false); };
@@ -816,16 +822,16 @@ void DiscordMemoryEditor::resized()
                              settingsArea.getWidth() - 28, 14);
     }
 
-    aboutCard.setBounds (getLocalBounds().withSizeKeepingCentre (460, 250));
+    // Cards are placed by showIn() when they open; nothing to size here.
 }
 
 
 void DiscordMemoryEditor::showHelp()
 {
     aboutCard.setVisible (false);
-    helpCard.setBounds (getLocalBounds().withSizeKeepingCentre (560, 300));
-    helpCard.setVisible (true);
-    helpCard.toFront (true);
+    confirmCard.setVisible (false);
+    confirmCard.backdrop().setVisible (false);
+    helpCard.showIn (*this, 560, 300);
 }
 
 void DiscordMemoryEditor::confirm (const juce::String& title, const juce::String& message,
@@ -834,15 +840,20 @@ void DiscordMemoryEditor::confirm (const juce::String& title, const juce::String
 {
     aboutCard.setVisible (false);
     helpCard.setVisible (false);
-    confirmCard.setBounds (getLocalBounds());
-    confirmCard.show (title, message, ok, cancel, std::move (cb));
+    confirmCard.ask (title, message, ok, cancel, std::move (cb));
 }
 
 bool DiscordMemoryEditor::keyPressed (const juce::KeyPress& key)
 {
     if (key == juce::KeyPress::escapeKey)
     {
-        if (confirmCard.isVisible())   { confirmCard.setVisible (false); return true; }
+        if (confirmCard.isVisible())
+        {
+            confirmCard.setVisible (false);
+            confirmCard.backdrop().setVisible (false);
+            confirmCard.cancelPending();
+            return true;
+        }
         if (helpCard.isVisible())      { helpCard.setVisible (false); return true; }
         if (aboutCard.isVisible())     { aboutCard.setVisible (false); return true; }
     }
@@ -1348,17 +1359,23 @@ void DiscordMemoryEditor::TitleButton::paintButton (juce::Graphics& g, bool over
 // =============================================================================
 //  ConfirmCard — a modal question in the plugin palette.
 // =============================================================================
-DiscordMemoryEditor::ConfirmCard::ConfirmCard()
+DiscordMemoryEditor::ConfirmCard::ConfirmCard() : surge::CardOverlay ("Discord Memory confirm")
 {
+    shade.setInterceptsMouseClicks (true, false);
+    shade.setVisible (false);
+    addChildComponent (shade);
+
     titleLabel.setFont (serifFont (16.0f, true));
     titleLabel.setColour (juce::Label::textColourId, tmTheme::text());
     titleLabel.setBorderSize ({ 0, 0, 0, 0 });
+    titleLabel.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (titleLabel);
 
     messageLabel.setFont (uiFont (13.0f));
     messageLabel.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.9f));
     messageLabel.setJustificationType (juce::Justification::topLeft);
     messageLabel.setBorderSize ({ 0, 0, 0, 0 });
+    messageLabel.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (messageLabel);
 
     addAndMakeVisible (okButton);
@@ -1367,20 +1384,24 @@ DiscordMemoryEditor::ConfirmCard::ConfirmCard()
     okButton.onClick = [this]
     {
         auto cb = callback;
+        callback = {};
         setVisible (false);
+        shade.setVisible (false);
         if (cb) cb (true);
     };
     cancelButton.onClick = [this]
     {
         auto cb = callback;
+        callback = {};
         setVisible (false);
+        shade.setVisible (false);
         if (cb) cb (false);
     };
 }
 
-void DiscordMemoryEditor::ConfirmCard::show (const juce::String& title, const juce::String& message,
-                                             const juce::String& ok, const juce::String& cancel,
-                                             std::function<void (bool)> cb)
+void DiscordMemoryEditor::ConfirmCard::ask (const juce::String& title, const juce::String& message,
+                                            const juce::String& ok, const juce::String& cancel,
+                                            std::function<void (bool)> cb)
 {
     titleLabel.setText (title, juce::dontSendNotification);
     messageLabel.setText (message, juce::dontSendNotification);
@@ -1388,60 +1409,58 @@ void DiscordMemoryEditor::ConfirmCard::show (const juce::String& title, const ju
 
     okButton.setCaption (ok);
     cancelButton.setCaption (cancel);
-    okButton.setVisible (true);
     cancelButton.setVisible (cancel.isNotEmpty());
-    setVisible (true);
-    toFront (true);
-    repaint();
+
+    // The darkening layer covers the editor; the card itself is what the
+    // base class draws and positions.
+    auto* parent = getParentComponent();
+    if (parent == nullptr) return;
+
+    shade.setBounds (parent->getLocalBounds());
+    shade.setVisible (true);
+    shade.toFront (false);
+    showIn (*parent, 380, 170);
 }
 
-void DiscordMemoryEditor::ConfirmCard::paint (juce::Graphics& g)
+void DiscordMemoryEditor::ConfirmCard::layoutContent (juce::Rectangle<int> area)
 {
-    // Dim the rest of the editor behind the card.
-    g.setColour (juce::Colours::black.withAlpha (0.45f));
-    g.fillRect (getLocalBounds());
+    area = area.reduced (4, 0);
+    titleLabel.setBounds (area.removeFromTop (24));
+    area.removeFromTop (6);
+    messageLabel.setBounds (area.removeFromTop (54));
 
-    auto b = getLocalBounds().withSizeKeepingCentre (380, 170).toFloat().reduced (0.5f);
-    juce::ColourGradient gr (tmTheme::panelHi(), b.getX(), b.getY(),
-                             tmTheme::panel().darker (0.15f), b.getX(), b.getBottom(), false);
-    g.setGradientFill (gr);
-    g.fillRoundedRectangle (b, 10.0f);
-    g.setColour (tmTheme::warn().withAlpha (0.85f));
-    g.drawRoundedRectangle (b, 10.0f, 1.4f);
-    g.setColour (tmTheme::stroke().brighter (0.2f));
-    g.drawRoundedRectangle (b.reduced (1.5f), 9.0f, 1.0f);
-}
-
-void DiscordMemoryEditor::ConfirmCard::resized()
-{
-    auto card = getLocalBounds().withSizeKeepingCentre (380, 170).reduced (18, 14);
-    titleLabel.setBounds (card.removeFromTop (24));
-    card.removeFromTop (6);
-    messageLabel.setBounds (card.removeFromTop (54));
-
-    auto buttons = card.removeFromBottom (30);
+    auto buttons = area.removeFromBottom (30);
     cancelButton.setBounds (buttons.removeFromRight (96));
     buttons.removeFromRight (8);
     okButton.setBounds (buttons.removeFromRight (96));
 }
 
-void DiscordMemoryEditor::ConfirmCard::mouseDown (const juce::MouseEvent& e)
+void DiscordMemoryEditor::ConfirmCard::paintContent (juce::Graphics& g)
 {
-    // A click outside the plate cancels, like an ordinary dialog.
-    auto card = getLocalBounds().withSizeKeepingCentre (380, 170);
-    if (! card.contains (e.getPosition()) && onCancel)
-        onCancel();
+    // Confirmation is the one card that says "this cannot be undone".
+    auto b = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (tmTheme::warn().withAlpha (0.85f));
+    g.drawRoundedRectangle (b, surge::Defaults::cardCorner, 1.4f);
+}
+
+bool DiscordMemoryEditor::ConfirmCard::handleClick (const juce::Point<int>& p)
+{
+    // Clicks on the buttons are the only ones the card keeps for itself.
+    return okButton.getBounds().contains (p)
+        || (cancelButton.isVisible() && cancelButton.getBounds().contains (p));
 }
 
 // =============================================================================
 //  HelpCard — the whole workflow in one plate.
 // =============================================================================
 DiscordMemoryEditor::HelpCard::HelpCard (DiscordMemoryProcessor&)
+    : surge::CardOverlay ("Discord Memory help")
 {
     body.setFont (uiFont (13.0f));
     body.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.94f));
     body.setJustificationType (juce::Justification::topLeft);
     body.setBorderSize ({ 0, 0, 0, 0 });
+    body.setInterceptsMouseClicks (false, false);
     body.setText ("1.  Right-click a key: it becomes a functional key (F-key) and gets a slot.\n"
                   "2.  Switch on EDIT MODE (the plate turns red).\n"
                   "3.  Hold an F-key with the mouse and play the chord with left clicks.\n"
@@ -1458,39 +1477,27 @@ DiscordMemoryEditor::HelpCard::HelpCard (DiscordMemoryProcessor&)
                   "selected in the list. Outside EDIT mode it does nothing.",
                   juce::dontSendNotification);
     addAndMakeVisible (body);
-    setInterceptsMouseClicks (true, false);
 }
 
-void DiscordMemoryEditor::HelpCard::paint (juce::Graphics& g)
+void DiscordMemoryEditor::HelpCard::paintContent (juce::Graphics& g)
 {
-    auto b = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (tmTheme::panelHi().withAlpha (0.99f));
-    g.fillRoundedRectangle (b, 10.0f);
-    g.setColour (tmTheme::stroke().brighter (0.25f));
-    g.drawRoundedRectangle (b, 10.0f, 1.0f);
-
+    auto head = contentArea().removeFromTop (30);
     g.setColour (tmTheme::tremColour());
     g.setFont (serifFont (17.0f, true));
-    g.drawText ("How to use Discord Memory",
-                getLocalBounds().reduced (20, 14).removeFromTop (24),
-                juce::Justification::centredLeft, false);
+    g.drawText ("How to use Discord Memory", head, juce::Justification::centredLeft, false);
 
     g.setColour (tmTheme::textDim().brighter (0.35f));
     g.setFont (uiFont (11.0f));
-    g.drawText ("click anywhere to close", getLocalBounds().reduced (20, 10).removeFromBottom (14),
+    g.drawText ("click anywhere to close",
+                getLocalBounds().reduced (18, 10).removeFromBottom (14),
                 juce::Justification::centredRight, false);
 }
 
-void DiscordMemoryEditor::HelpCard::resized()
+void DiscordMemoryEditor::HelpCard::layoutContent (juce::Rectangle<int> area)
 {
-    auto a = getLocalBounds().reduced (20, 14);
-    a.removeFromTop (30);
-    body.setBounds (a);
-}
-
-void DiscordMemoryEditor::HelpCard::mouseDown (const juce::MouseEvent&)
-{
-    if (onClose) onClose();
+    area.removeFromTop (30);
+    area.removeFromBottom (6);
+    body.setBounds (area);
 }
 
 // -----------------------------------------------------------------------------
@@ -1502,7 +1509,7 @@ void DiscordMemoryEditor::LinkText::paint (juce::Graphics& g)
 }
 
 // -----------------------------------------------------------------------------
-DiscordMemoryEditor::AboutCard::AboutCard()
+DiscordMemoryEditor::AboutCard::AboutCard() : surge::CardOverlay ("Discord Memory about")
 {
     info.setFont (uiFont (13.0f));
     info.setColour (juce::Label::textColourId, tmTheme::text());
@@ -1527,8 +1534,6 @@ DiscordMemoryEditor::AboutCard::AboutCard()
 
     info.setInterceptsMouseClicks (false, false);
     prefix.setInterceptsMouseClicks (false, false);
-
-    setInterceptsMouseClicks (true, true);
 }
 
 void DiscordMemoryEditor::AboutCard::applyScheme()
@@ -1539,40 +1544,35 @@ void DiscordMemoryEditor::AboutCard::applyScheme()
     repaint();
 }
 
-void DiscordMemoryEditor::AboutCard::paint (juce::Graphics& g)
+void DiscordMemoryEditor::AboutCard::paintContent (juce::Graphics& g)
 {
-    auto b = getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (tmTheme::panelHi().withAlpha (0.99f));
-    g.fillRoundedRectangle (b, 10.0f);
-    g.setColour (tmTheme::stroke().brighter (0.25f));
-    g.drawRoundedRectangle (b, 10.0f, 1.0f);
-
     // Logo block, same routine as the header, so the mark is always identical.
     auto logo = getLocalBounds().removeFromTop (84).reduced (20, 10).toFloat();
     paintTitle (g, logo, tmTheme::text(), false);
+
+    g.setColour (tmTheme::textDim().brighter (0.35f));
+    g.setFont (uiFont (11.0f));
+    g.drawText ("right-click: switch palette",
+                getLocalBounds().reduced (18, 10).removeFromBottom (14),
+                juce::Justification::centredRight, false);
 }
 
-void DiscordMemoryEditor::AboutCard::resized()
+void DiscordMemoryEditor::AboutCard::layoutContent (juce::Rectangle<int> area)
 {
-    auto a = getLocalBounds().reduced (20, 16);
-    a.removeFromTop (84);
-    a.removeFromTop (4);
+    area.removeFromTop (84);
+    area.removeFromTop (4);
 
-    info.setBounds (a.removeFromTop (64));
+    info.setBounds (area.removeFromTop (64));
 
-    const int lineH = 18;
-    auto web = a.removeFromTop (lineH);
+    auto web = area.removeFromTop (18);
     const int prefixW = (int) juce::GlyphArrangement::getStringWidthInt (uiFont (13.0f), "Website:") + 8;
     prefix.setBounds (web.removeFromLeft (prefixW));
     link.setBounds (web);
 }
 
-void DiscordMemoryEditor::AboutCard::mouseDown (const juce::MouseEvent& e)
+bool DiscordMemoryEditor::AboutCard::handleClick (const juce::Point<int>& p)
 {
-    if (e.mods.isPopupMenu())
-    {
-        if (onSchemeToggle) onSchemeToggle();     // right-click: switch the palette
-        return;
-    }
-    if (onClose) onClose();
+    // The link is the only thing inside the card that must not close it.
+    return link.getBounds().contains (p);
 }
+
