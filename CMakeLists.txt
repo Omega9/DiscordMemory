@@ -58,7 +58,10 @@ juce_add_plugin(DiscordMemory
   NEEDS_MIDI_OUTPUT TRUE
   IS_MIDI_EFFECT TRUE
   EDITOR_WANTS_KEYBOARD_FOCUS FALSE
-  COPY_PLUGIN_AFTER_BUILD TRUE
+  # Off on purpose: on this machine ~/.vst3/"Discord Memory.vst3" is a symlink
+  # to the build output, so the host always sees the newest build. The copy step
+  # would replace that link with a stale copy after every build.
+  COPY_PLUGIN_AFTER_BUILD FALSE
   PRODUCT_NAME "Discord Memory")
 
 target_sources(DiscordMemory PRIVATE
