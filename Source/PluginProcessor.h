@@ -23,7 +23,10 @@
 namespace dm
 {
 constexpr int kMaxChordNotes    = 12;
-constexpr int kMaxVoices        = 48;
+// A Voice is about 72 bytes, so 64 of them cost under 5 KB. 48 ran out at 10-12
+// held keys with 4-5-note chords under Polyphonic Input; 64 leaves room for the
+// usual two-handed chord work without a steal on every note.
+constexpr int kMaxVoices        = 64;
 constexpr int kMaxOutPerVoice   = kMaxChordNotes;
 constexpr int kMaxStack         = 8;
 constexpr int kVisibleKeys      = 88;
@@ -269,6 +272,7 @@ private:
         int  slot = -1;          // F-key that produced it, -1 when played as is
         int  velocity = 100;
         int  outCount = 0;
+        uint64_t age = 0;        // allocation order, for stealing the oldest
         std::array<int, dm::kMaxOutPerVoice> outNote {};
     };
 
@@ -291,7 +295,7 @@ private:
     void applyReleaseMode (int releasedSlot, int mode, juce::MidiBuffer& out, int pos);
 
     int  findVoice (int channel, int note) const noexcept;
-    int  allocVoice() const noexcept;
+    int  allocVoice (juce::MidiBuffer& out, int pos);
     void releaseVoice (int index, juce::MidiBuffer& out, int pos);
     void releaseAll (juce::MidiBuffer& out, int pos);
     void publishMasks();
@@ -313,6 +317,7 @@ private:
     bool latchedChordWasValid = false;
 
     std::array<Voice, dm::kMaxVoices> voices {};
+    uint64_t voiceClock = 0;             // allocation counter, orders the voices
     std::array<int, dm::kMaxStack> held {};
     int stackSize = 0;
 

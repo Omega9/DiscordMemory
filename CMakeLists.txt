@@ -41,6 +41,14 @@ message(STATUS "SurgeUI: ${SURGEUI_DIR} (JUCE: ${JUCE_DIR})")
 set(SURGEUI_BUILD_DEMO OFF CACHE BOOL "Skip the SurgeUI demo app" FORCE)
 add_subdirectory("${SURGEUI_DIR}" SurgeUI EXCLUDE_FROM_ALL)
 
+# --- Offline processor tests -----------------------------------------------
+# MIDI-layer only: build the AudioProcessor, feed MidiBuffers through
+# processBlock and assert on the output. No GUI, no DAW. Defined after the
+# plugin target so the dependency exists.
+add_executable (DiscordMemoryTests tests/ProcessorTest.cpp)
+target_link_libraries (DiscordMemoryTests PRIVATE DiscordMemory juce::juce_audio_basics juce::juce_audio_processors)
+target_compile_definitions (DiscordMemoryTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_REPORT_APP_USAGE=0)
+
 # The library compiles its own translation units, so JucePlugin_VersionString
 # from this project's target never reached them and About said "development
 # build". Defining it on the library target gives the card the real number.

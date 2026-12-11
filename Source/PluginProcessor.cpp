@@ -93,12 +93,26 @@ int DiscordMemoryProcessor::findVoice (int channel, int note) const noexcept
     return -1;
 }
 
-int DiscordMemoryProcessor::allocVoice() const noexcept
+int DiscordMemoryProcessor::allocVoice (juce::MidiBuffer& out, int pos)
 {
     for (int i = 0; i < kMaxVoices; ++i)
         if (! voices[(size_t) i].active)
+        {
+            voices[(size_t) i].age = ++voiceClock;
             return i;
-    return 0;   // full: reuse the first slot
+        }
+
+    // All voices are busy. Take the slot of the oldest allocation and send
+    // note-offs for what it was still sounding, otherwise its notes hang in
+    // the host and outNote stops matching what the instrument is playing.
+    int oldest = 0;
+    for (int i = 1; i < kMaxVoices; ++i)
+        if (voices[(size_t) i].age < voices[(size_t) oldest].age)
+            oldest = i;
+
+    releaseVoice (oldest, out, pos);
+    voices[(size_t) oldest].age = ++voiceClock;
+    return oldest;
 }
 
 void DiscordMemoryProcessor::releaseVoice (int index, juce::MidiBuffer& out, int pos)
@@ -392,7 +406,7 @@ void DiscordMemoryProcessor::handleNoteOn (const juce::MidiMessage& msg, int pos
     if (recording)
         addToRecording (note, vel);
 
-    const int vi = allocVoice();
+    const int vi = allocVoice (out, pos);
     if (vi < 0) return;
 
     auto& v = voices[(size_t) vi];
