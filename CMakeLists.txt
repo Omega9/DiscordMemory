@@ -71,10 +71,22 @@ target_sources(DiscordMemory PRIVATE
 # Themes live in the library checkout, but the app looks for <exe>/themes.
 # Without this the standalone finds no theme folder and falls back to the one
 # palette compiled into the binary.
+#
+# A macOS bundle is different: files in Contents/MacOS are treated as nested
+# code, and an unsigned theme.json there fails CodeSign. So on Apple the themes
+# go to Contents/Resources/themes, which ThemeManager also searches.
+if(APPLE)
+  set(DISCORDMEMORY_THEME_DEST
+      "$<TARGET_BUNDLE_CONTENT_DIR:DiscordMemory_Standalone>/Resources/themes")
+else()
+  set(DISCORDMEMORY_THEME_DEST
+      "$<TARGET_FILE_DIR:DiscordMemory_Standalone>/themes")
+endif()
+
 add_custom_command(TARGET DiscordMemory_Standalone POST_BUILD
   COMMAND ${CMAKE_COMMAND} -E copy_directory
           "${SURGEUI_DIR}/themes"
-          "$<TARGET_FILE_DIR:DiscordMemory_Standalone>/themes"
+          "${DISCORDMEMORY_THEME_DEST}"
   COMMENT "Copying SurgeUI themes next to the standalone")
 
 target_compile_definitions(DiscordMemory PRIVATE
