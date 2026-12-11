@@ -251,6 +251,13 @@ public:
     std::atomic<uint64_t> viewOutput[2] {};
     std::atomic<uint64_t> viewRecord[2] {};
     std::atomic<int>      viewActiveSlot { -1 };
+
+    /** A row was clicked in the slot list: make that slot active the way a
+        latched F-key does. The audio thread applies it on the next block, so
+        the slot bank is never touched from the message thread. */
+    void activateSlotFromList (int note) noexcept { pendingSlot.store (note); }
+    std::atomic<int> pendingSlot { -1 };
+    int uiHeldSlot = -1;                 // slot the list is holding, audio thread only
     std::atomic<int>      viewRecordSlot { -1 };
 
 private:
