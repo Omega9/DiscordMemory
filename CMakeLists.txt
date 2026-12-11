@@ -9,17 +9,34 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # The shared UI library is the single owner of JUCE: it either uses a local
 # checkout (JUCE_DIR) or fetches the pinned tag. The plugin must NOT add JUCE
 # again, otherwise juceaide and every module target are defined twice.
-set(SURGEUI_DIR "/home/omega9/GIT/SurgeUI" CACHE PATH "Shared SurgeUI checkout")
-if (NOT EXISTS "${SURGEUI_DIR}/CMakeLists.txt")
-  message(FATAL_ERROR "SurgeUI not found at '${SURGEUI_DIR}'.")
+# The library is a git submodule, so a fresh clone and CI find it without a
+# local path. A sibling checkout next to this project still works for
+# development, and -DSURGEUI_DIR overrides both.
+if (NOT DEFINED SURGEUI_DIR)
+  if (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/SurgeUI/CMakeLists.txt")
+    set(SURGEUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/SurgeUI")
+  elseif (EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../SurgeUI/CMakeLists.txt")
+    set(SURGEUI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../SurgeUI")
+  else()
+    message(FATAL_ERROR
+      "SurgeUI not found.\n"
+      "Run 'git submodule update --init --recursive', place the checkout next "
+      "to this project, or pass -DSURGEUI_DIR=<path>.")
+  endif()
 endif()
+set(SURGEUI_DIR "${SURGEUI_DIR}" CACHE PATH "Shared SurgeUI checkout" FORCE)
+
+# JUCE is owned by SurgeUI: use a local checkout when it exists, otherwise let
+# SurgeUI fetch its pinned tag (that is what happens on a CI runner).
 if (NOT DEFINED JUCE_DIR)
-  set(JUCE_DIR "/home/omega9/src/JUCE" CACHE PATH "JUCE checkout used by SurgeUI")
+  if (EXISTS "/home/omega9/src/JUCE/CMakeLists.txt")
+    set(JUCE_DIR "/home/omega9/src/JUCE" CACHE PATH "JUCE checkout used by SurgeUI")
+  endif()
+elseif (NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
+  message(STATUS "JUCE_DIR '${JUCE_DIR}' has no sources; SurgeUI will fetch JUCE")
+  unset(JUCE_DIR CACHE)
 endif()
-if (NOT EXISTS "${JUCE_DIR}/CMakeLists.txt")
-  message(FATAL_ERROR "JUCE not found at '${JUCE_DIR}'.")
-endif()
-message(STATUS "JUCE and SurgeUI come from ${SURGEUI_DIR} (JUCE: ${JUCE_DIR})")
+message(STATUS "SurgeUI: ${SURGEUI_DIR} (JUCE: ${JUCE_DIR})")
 # The demo app inside SurgeUI is not part of the plugin build.
 set(SURGEUI_BUILD_DEMO OFF CACHE BOOL "Skip the SurgeUI demo app" FORCE)
 add_subdirectory("${SURGEUI_DIR}" SurgeUI EXCLUDE_FROM_ALL)
