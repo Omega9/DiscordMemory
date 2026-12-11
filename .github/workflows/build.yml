@@ -34,6 +34,7 @@ jobs:
           mkdir -p out
           cp -r "build/DiscordMemory_artefacts/Release/VST3/Discord Memory.vst3" out/
           cp "build/DiscordMemory_artefacts/Release/Standalone/Discord Memory" out/
+          cp -r "build/DiscordMemory_artefacts/Release/Standalone/themes" out/
           tar -czf DiscordMemory-${GITHUB_REF_NAME:-dev}-linux-x86_64.tar.gz -C out .
 
       - uses: actions/upload-artifact@v4
@@ -60,6 +61,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path out | Out-Null
           Copy-Item -Recurse "build/DiscordMemory_artefacts/Release/VST3/Discord Memory.vst3" out/
           Copy-Item "build/DiscordMemory_artefacts/Release/Standalone/Discord Memory.exe" out/
+          Copy-Item -Recurse "build/DiscordMemory_artefacts/Release/Standalone/themes" out/
           Compress-Archive -Path "out/*" -DestinationPath "DiscordMemory-${{ github.ref_name }}-windows-x64.zip"
 
       - uses: actions/upload-artifact@v4
