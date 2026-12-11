@@ -5,7 +5,7 @@
     {
       "name": "juce-shared",
       "hidden": true,
-      "description": "Общий чек-аут JUCE: /home/omega9/src/JUCE, без FetchContent",
+      "description": "Shared JUCE checkout: /home/omega9/src/JUCE, no FetchContent",
       "cacheVariables": {
         "JUCE_DIR": "/home/omega9/src/JUCE",
         "CMAKE_BUILD_TYPE": "Release"
@@ -13,7 +13,7 @@
     },
     {
       "name": "release",
-      "displayName": "Release, общий JUCE (Ninja)",
+      "displayName": "Release, shared JUCE (Ninja)",
       "inherits": "juce-shared",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build",
@@ -21,7 +21,7 @@
     },
     {
       "name": "debug",
-      "displayName": "Debug, общий JUCE (Ninja)",
+      "displayName": "Debug, shared JUCE (Ninja)",
       "inherits": "juce-shared",
       "generator": "Ninja",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" },
@@ -30,7 +30,7 @@
     },
     {
       "name": "fetch",
-      "displayName": "Release, JUCE через FetchContent (как раньше)",
+      "displayName": "Release, JUCE via FetchContent (as before)",
       "inherits": "juce-shared",
       "generator": "Ninja",
       "cacheVariables": { "JUCE_DIR": "" },
