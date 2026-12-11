@@ -1,0 +1,3 @@
+[submodule "external/SurgeUI"]
+	path = external/SurgeUI
+	url = https://github.com/Omega9/SurgeUI.git
