@@ -24,6 +24,11 @@ message(STATUS "JUCE and SurgeUI come from ${SURGEUI_DIR} (JUCE: ${JUCE_DIR})")
 set(SURGEUI_BUILD_DEMO OFF CACHE BOOL "Skip the SurgeUI demo app" FORCE)
 add_subdirectory("${SURGEUI_DIR}" SurgeUI EXCLUDE_FROM_ALL)
 
+# The library compiles its own translation units, so JucePlugin_VersionString
+# from this project's target never reached them and About said "development
+# build". Defining it on the library target gives the card the real number.
+target_compile_definitions(SurgeUI PUBLIC JucePlugin_VersionString="${PROJECT_VERSION}")
+
 # --- Plugin -----------------------------------------------------------------
 # MIDI effect: audio passes through untouched, the MIDI stream is rewritten.
 juce_add_plugin(DiscordMemory
@@ -45,6 +50,15 @@ target_sources(DiscordMemory PRIVATE
   Source/PluginProcessor.h
   Source/PluginEditor.h
   Source/ThemeCompat.h)
+
+# Themes live in the library checkout, but the app looks for <exe>/themes.
+# Without this the standalone finds no theme folder and falls back to the one
+# palette compiled into the binary.
+add_custom_command(TARGET DiscordMemory_Standalone POST_BUILD
+  COMMAND ${CMAKE_COMMAND} -E copy_directory
+          "${SURGEUI_DIR}/themes"
+          "$<TARGET_FILE_DIR:DiscordMemory_Standalone>/themes"
+  COMMENT "Copying SurgeUI themes next to the standalone")
 
 target_compile_definitions(DiscordMemory PRIVATE
   JucePlugin_Name="Discord Memory"

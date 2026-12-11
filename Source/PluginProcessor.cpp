@@ -493,6 +493,49 @@ void DiscordMemoryProcessor::processBlock (juce::AudioBuffer<float>& buffer, juc
     if (resetRequested.exchange (false))
         releaseAll (out, 0);
 
+    // A click in the slot list is a deliberate latch: the row's chord becomes
+    // the active one and stays until another row or F-key is chosen, whatever
+    // Slot Selection says. Applied here, so the bank is read on this thread.
+    if (const int requested = pendingSlot.exchange (-1); requested >= 0)
+    {
+        // Release what the previous click was holding, so two choices never
+        // sound at once.
+        if (uiHeldSlot >= 0 && uiHeldSlot != requested)
+        {
+            const auto prev = slots.getChord (uiHeldSlot);
+            for (int k = 0; k < prev.count; ++k)
+                out.addEvent (juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, uiHeldSlot
+                                                       + prev.interval[(size_t) k])), 0);
+        }
+
+        slotOfActive = requested;
+        activeChordValid = false;
+        activeChord.clear();
+
+        const auto c = slots.getChord (requested);
+        if (c.count > 0)
+        {
+            activeChord = c;
+            activeChordValid = true;
+
+            // The chord is emitted here, not by a synthetic note: the list is
+            // the source of the sound for this choice, the way the key press
+            // is for a played key.
+            for (int k = 0; k < c.count; ++k)
+                out.addEvent (juce::MidiMessage::noteOn (
+                                  1,
+                                  juce::jlimit (0, 127, requested + c.interval[(size_t) k]),
+                                  (juce::uint8) juce::jlimit (1, 127,
+                                      juce::roundToInt (c.velocity[(size_t) k] * 127.0f))),
+                              0);
+        }
+
+        uiHeldSlot = requested;
+        latchedChordWasValid = activeChordValid;
+        viewActiveSlot.store (requested);
+        publishMasks();
+    }
+
     if (wantEdit != editPrev)
     {
         if (! wantEdit)
@@ -584,7 +627,17 @@ void DiscordMemoryProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::ValueTree root ("DISCORDMEMORY");
     root.setProperty ("version", 1, nullptr);
-    root.addChild (apvts.copyState(), -1, nullptr);
+
+    // EDIT MODE is a state of the hand, not of the sound: it must not come
+    // back after a reload, so the saved tree always carries it as off.
+    auto params = apvts.copyState();
+    for (int i = 0; i < params.getNumChildren(); ++i)
+    {
+        auto child = params.getChild (i);
+        if (child.hasType ("PARAM") && child.getProperty ("id").toString() == ids::editMode)
+            child.setProperty ("value", 0.0, nullptr);
+    }
+    root.addChild (params, -1, nullptr);
 
     const auto snap = slots.takeSnapshot();
 
@@ -650,7 +703,18 @@ void DiscordMemoryProcessor::setStateInformation (const void* data, int sizeInBy
     }
 
     if (const auto params = root.getChildWithName (apvts.state.getType()); params.isValid())
+    {
         apvts.replaceState (params);
+
+        // Whatever the file says: a session that opens in EDIT MODE would
+        // record while the player expects to play.
+        if (auto* p = apvts.getParameter (ids::editMode))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (0.0f);
+            p->endChangeGesture();
+        }
+    }
 
     slots.replaceAll (snap);
     activeChordValid = false;

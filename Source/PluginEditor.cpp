@@ -8,8 +8,8 @@ namespace
 {
 constexpr int kHeaderH = 76;
 constexpr int kListW   = 340;
-constexpr int kBaseW   = 1180;
-constexpr int kBaseH   = 584;
+constexpr int kBaseW   = 1120;
+constexpr int kBaseH   = 660;
 constexpr int kRowH    = 28;
 
 juce::Font serifFont (float h, bool bold)
@@ -255,22 +255,20 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
 {
     setLookAndFeel (&lnf);
     setResizable (true, true);
-    setResizeLimits (980, 576, 1800, 900);
+    // 620, not 576: the SETTINGS plate now carries four blocks (edit mode,
+    // polyphonic input, releases, slot selection) and the last one was cut
+    // by the plate edge at the old minimum.
+    setResizeLimits (980, 620, 1800, 900);
     setSize (kBaseW, kBaseH);
 
-    addAndMakeVisible (titleButton);
-    titleButton.onClick = [this]
-    {
-        if (aboutCard.isVisible())
-        {
-            aboutCard.setVisible (false);
-            return;
-        }
-        helpCard.setVisible (false);
-        confirmCard.setVisible (false);
-        confirmCard.backdrop().setVisible (false);
-        aboutCard.showIn (*this, 460, 250);
-    };
+    // Header strip from SurgeUI: the title opens About, the actions are the
+    // library's square buttons on the canonical slots.
+    header.setTitle ("Discord Memory");
+    header.setSubtitle ("chord memory for function keys");
+    header.setLogoImage (makeMandalaImage());
+    header.onTitleClick = [this] { toggleAbout(); };
+
+    addAndMakeVisible (header);
 
     addAndMakeVisible (keyboard);
     addAndMakeVisible (slotList);
@@ -301,19 +299,23 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
         return false;
     };
 
-    addAndMakeVisible (helpButton);
+    helpButton.setButtonText ("?");
     helpButton.setTooltip ("Step-by-step guide");
     helpButton.onClick = [this] { showHelp(); };
+    addAndMakeVisible (helpButton);
 
-    addAndMakeVisible (diceButton);
     diceButton.setTooltip (surge::DiceButton::tooltip);
     diceButton.onClick = [this] { rollRandom(); };
     // Right click in the library's dice means "undo the last roll" only for the
     // face; the plugin calls roll() itself after it changed a slot.
     diceButton.onCancel = [] {};
+    addAndMakeVisible (diceButton);
 
-    addAndMakeVisible (clearButton);
+    // "Clear all" is the canonical reset action, so it takes the reset slot.
+    clearButton.setButtonText (juce::String::fromUTF8 ("\xe2\x86\xba"));
+    clearButton.setTooltip ("Clear every chord and every F-key mark");
     clearButton.onClick = [this] { clearAll(); };
+    addAndMakeVisible (clearButton);
 
     addAndMakeVisible (editToggle);
     editToggle.setButtonText ({});
@@ -328,6 +330,19 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     editLabel.setInterceptsMouseClicks (false, false);
     editLabel.setFont (uiFont (13.0f));
     editLabel.setJustificationType (juce::Justification::centredLeft);
+    editLabel.setText ("Record chords", juce::dontSendNotification);
+
+    // The switch moved out of the header into the plate: it changes what the
+    // keyboard does, so it belongs with the other rules, not next to Help.
+    addAndMakeVisible (editCaption);
+    editCaption.setFont (uiFont (11.0f));
+    editCaption.setJustificationType (juce::Justification::centredLeft);
+    addAndMakeVisible (editNote);
+    editNote.setFont (uiFont (11.5f));
+    editNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
+    editNote.setJustificationType (juce::Justification::topLeft);
+    editNote.setText ("On: hold an F-key and play to record it.",
+                     juce::dontSendNotification);
 
     addAndMakeVisible (octaveDown);
     addAndMakeVisible (octaveUp);
@@ -354,17 +369,17 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     polyNote.setFont (uiFont (11.5f));
     polyNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     polyNote.setJustificationType (juce::Justification::topLeft);
-    polyNote.setText ("On: several notes at once, each becomes its own chord.\n"
-                      "Off: a new note cuts the previous one.",
+    polyNote.setText ("On: each note becomes its own chord.\n"
+                      "Off: a new note cuts the old one.",
                       juce::dontSendNotification);
     addAndMakeVisible (polyNote);
 
     releaseNote.setFont (uiFont (11.5f));
     releaseNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     releaseNote.setJustificationType (juce::Justification::topLeft);
-    releaseNote.setText ("Latch: the chord holds until the played note goes up.\n"
-                         "Fallback: upper voices stop, the played note stays.\n"
-                         "Silence: the chord stops when the F-key is released.",
+    releaseNote.setText ("Latch: holds until the note goes up.\n"
+                         "Fallback: upper voices stop.\n"
+                         "Silence: stops on key release.",
                          juce::dontSendNotification);
     addAndMakeVisible (releaseNote);
     if (auto* pp = processor.apvts.getParameter (ids::polyphonic))
@@ -418,9 +433,8 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
     slotNote.setFont (uiFont (11.5f));
     slotNote.setColour (juce::Label::textColourId, tmTheme::text().withMultipliedAlpha (0.78f));
     slotNote.setJustificationType (juce::Justification::topLeft);
-    slotNote.setText ("Hold: active while the F-key is down.\n"
-                      "Toggle: one press selects the slot until\n"
-                      "another F-key is pressed.",
+    slotNote.setText ("Hold: active while the key is down.\n"
+                      "Toggle: one press, then latched.",
                       juce::dontSendNotification);
     addAndMakeVisible (slotNote);
 
@@ -437,19 +451,56 @@ DiscordMemoryEditor::DiscordMemoryEditor (DiscordMemoryProcessor& p)
         confirmCard.cancelPending();
     };
 
+    // A preset here is a set of chords on C3/D3/E3, not a mode: the modes are
+    // three switches in SETTINGS, and a preset that only flipped them would
+    // take a slot in the bar and change nothing you can hear. The parameters
+    // travel with the set so it always sounds the same.
+    presets = std::make_unique<surge::PresetManager> (processor.apvts, "DiscordMemory");
+    presets->setFactoryPresets ({
+        { "Triads",       { { ids::polyphonic, 1.0f }, { ids::releaseMode, 0.0f },
+                            { ids::slotMode, 1.0f } } },
+        { "Minor triads", { { ids::polyphonic, 1.0f }, { ids::releaseMode, 0.0f },
+                            { ids::slotMode, 1.0f } } },
+        { "Sevenths",     { { ids::polyphonic, 1.0f }, { ids::releaseMode, 0.0f },
+                            { ids::slotMode, 1.0f } } },
+        { "Power chords", { { ids::polyphonic, 1.0f }, { ids::releaseMode, 0.0f },
+                            { ids::slotMode, 1.0f } } } });
+
+    presetBar = std::make_unique<surge::PresetBar> (*presets);
+    presetBar->setShowSaveExport (false);     // save and export live on the card
+    addAndMakeVisible (*presetBar);
+    presetBar->onNameClicked = [this]
+    {
+        if (presetCard == nullptr)
+        {
+            presetCard = std::make_unique<surge::PresetCard> (*presets);
+            presetCard->onClose = [this] { presetCard->setVisible (false); };
+            presetCard->onPresetChosen = [this] (int)
+            {
+                presetCard->setVisible (false);
+                presetBar->refresh();
+                updateModeState();
+            };
+            addChildComponent (*presetCard);
+        }
+        presetCard->refresh();
+        presetCard->showIn (*this, 520, 190);
+        presetCard->toFront (true);
+    };
+
+    lastPresetIndex = presets->getCurrent();
+
+    addChildComponent (editVeil);
+    editVeil.setInterceptsMouseClicks (false, false);
+
     addChildComponent (helpCard);
     helpCard.onClose = [this] { helpCard.setVisible (false); };
 
-    addChildComponent (aboutCard);
-    aboutCard.onClose = [this] { aboutCard.setVisible (false); };
-    aboutCard.onSchemeToggle = [this]
-    {
-        tmTheme::toggleScheme();
-        lnf.applyTheme (surge::ThemeManager::get().getTheme());
-        refreshColours();
-        aboutCard.applyScheme();
-        repaint();
-    };
+    // Canonical slots, right to left: help, dice, reset. The header places
+    // the buttons itself, so no manual geometry and no custom plates.
+    header.addAction (surge::HIG::Action::help,  helpButton);
+    header.addAction (surge::HIG::Action::dice,  diceButton);
+    header.addAction (surge::HIG::Action::reset, clearButton);
 
     processor.apvts.state.addListener (this);
     refreshColours();
@@ -513,12 +564,26 @@ void DiscordMemoryEditor::updateModeState()
             polyToggle.setToggleState (on, juce::dontSendNotification);
     }
 
-    editLabel.setText ("EDIT MODE", juce::dontSendNotification);
+    if (editVeil.isVisible() != edit)
+    {
+        editVeil.setVisible (edit);
+        if (edit) editVeil.toFront (false);
+    }
+
+    editCaption.setColour (juce::Label::textColourId,
+                           edit ? tmTheme::warn() : tmTheme::textDim().brighter (0.35f));
     editLabel.setColour (juce::Label::textColourId, edit ? tmTheme::warn() : tmTheme::textDim());
 
-    hintLabel.setText (edit ? "EDIT: hold an F-key and play a chord to store it"
-                            : "Right-click a key to mark it as a functional (F) key",
-                       juce::dontSendNotification);
+    // The F-key rule is written once, under the keyboard. The status line only
+    // speaks when it has something to report: it used to repeat that same rule
+    // for the whole session.
+    // The rule is written once, under the keyboard; the status line only
+    // speaks when it has something to report.
+    if (edit)
+        hintLabel.setText ("EDIT: hold an F-key and play a chord to store it",
+                           juce::dontSendNotification);
+    else if (hintLabel.getText().startsWith ("EDIT:"))
+        hintLabel.setText ({}, juce::dontSendNotification);
     hintLabel.setColour (juce::Label::textColourId, edit ? tmTheme::warn().brighter (0.25f)
                                                              : tmTheme::text().withMultipliedAlpha (0.85f));
 
@@ -633,6 +698,28 @@ void DiscordMemoryEditor::clearAll()
 // -----------------------------------------------------------------------------
 void DiscordMemoryEditor::timerCallback()
 {
+    // A preset here also stands for a set of chords. The preset classes keep
+    // their own bookkeeping, so the set is written when the current preset
+    // changes rather than by replacing their callbacks.
+    if (presets != nullptr)
+    {
+        const int current = presets->getCurrent();
+        if (current != lastPresetIndex)
+        {
+            lastPresetIndex = current;
+            applyChordPreset (current);
+
+            // A preset carries the sound, never the recording state.
+            if (auto* p = processor.apvts.getParameter (ids::editMode))
+                if (p->getValue() > 0.5f)
+                {
+                    p->beginChangeGesture();
+                    p->setValueNotifyingHost (0.0f);
+                    p->endChangeGesture();
+                }
+        }
+    }
+
     const int activeSlot = processor.viewActiveSlot.load();
     const int recordSlot = processor.viewRecordSlot.load();
 
@@ -667,18 +754,8 @@ void DiscordMemoryEditor::paint (juce::Graphics& g)
         g.fillAll();
     }
 
-    auto head = headerArea.toFloat();
-    juce::ColourGradient gr (edit ? tmTheme::panelHi().interpolatedWith (tmTheme::warn(), 0.22f)
-                                  : tmTheme::panelHi(),
-                             head.getX(), head.getY(),
-                             tmTheme::panel().darker (0.25f), head.getX(), head.getBottom(), false);
-    g.setGradientFill (gr);
-    g.fillRect (head);
-
-    g.setColour (tmTheme::metalHi().withAlpha (0.10f));
-    g.drawHorizontalLine (0, 0.0f, (float) getWidth());
-    g.setColour (edit ? tmTheme::warn() : tmTheme::stroke());
-    g.drawHorizontalLine (head.getBottom() - 1.0f, 0.0f, (float) getWidth());
+    // The header strip is drawn by surge::SurgeHeader, which owns the title,
+    // the logo and the rule, so nothing here repeats it.
 
     // Every plate is expanded by the same amount, so the lower two always
     // look the same size even though one is narrower.
@@ -718,57 +795,21 @@ void DiscordMemoryEditor::resized()
 {
     auto area = getLocalBounds();
 
-    headerArea = area.removeFromTop (juce::roundToInt ((float) kHeaderH * (float) getHeight() / kBaseH));
+    // Header: the canonical strip, title left, actions right, presets between.
+    headerArea = area.removeFromTop (surge::HIG::headerHeight);
+    header.setBounds (headerArea);
+
+    if (presetBar != nullptr)
     {
-        auto h = headerArea.reduced (18, 8);
-        {
-            // Size the title block from the real text width at this window
-            // size, so "Discord Memory" is never cut by the button bounds.
-            const float titleFontH = juce::jlimit (24.0f, 42.0f, (float) headerArea.getHeight() * 0.52f);
-            const auto tf = serifFont (titleFontH, true);
-            const float glyph = juce::jlimit (24.0f, 50.0f, (float) headerArea.getHeight() * 0.84f);
-            const int need = 2 + juce::roundToInt (glyph) + juce::roundToInt (glyph * 0.22f)
-                             + juce::GlyphArrangement::getStringWidthInt (tf, "Discord Memory") + 16;
-            titleButton.setBounds (h.removeFromLeft (juce::jmin (need, h.getWidth() / 2)));
-        }
-        h.removeFromLeft (10);
-
-        // Right cluster, built right to left so the last item touches the
-        // margin: dice, then Clear All and Help. All three use the SurgeUI
-        // plate (square buttonSize, buttonGap) and therefore look identical.
-        {
-            const int side = juce::jmin (surge::Defaults::buttonSize, h.getHeight());
-            const int gap  = surge::Defaults::buttonGap;
-            const int y    = h.getCentreY() - side / 2;
-
-            diceButton.setBounds (h.getRight() - side, y, side, side);
-            h.setRight (diceButton.getX());
-
-            const int clearW = 100, helpW = 68;
-            h.removeFromRight (gap);
-            clearButton.setBounds (h.getRight() - clearW, y, clearW, side);
-            h.setRight (clearButton.getX());
-
-            h.removeFromRight (gap);
-            helpButton.setBounds (h.getRight() - helpW, y, helpW, side);
-            h.setRight (helpButton.getX());
-        }
-
-        // EDIT MODE sits in the gap between the wordmark and the buttons,
-        // centred in that free space. The buttons above are untouched.
-        const int buttonsLeft = diceButton.getX();
-        auto titleFont = serifFont (juce::jlimit (24.0f, 42.0f, (float) h.getHeight() * 0.52f), true);
-        const float titleTextW = (float) juce::GlyphArrangement::getStringWidthInt (titleFont, "Discord Memory");
-        const int titleRight = 18 + 2 + 46 + juce::roundToInt (titleTextW);
-
-        auto gap = juce::Rectangle<int> (titleRight, h.getY(),
-                                         juce::jmax (0, buttonsLeft - titleRight - 20), h.getHeight());
-        auto editCol = gap.withWidth (74)
-                          .withX (gap.getX() + (gap.getWidth() - 74) / 2)
-                          .withSizeKeepingCentre (74, 40);
-        auto switchRow = editCol.removeFromBottom (22);
-        editToggle.setBounds (switchRow.withSizeKeepingCentre (44, 22));
-        editLabel.setBounds (editCol.withTrimmedBottom (2));
+        const int leftmost = juce::jmin (helpButton.getX(),
+                                         juce::jmin (diceButton.getX(), clearButton.getX()));
+        const int barLeft  = header.titleRight() + 16;
+        const int barRight = leftmost - 16;
+        if (barRight > barLeft + 120)
+            presetBar->setBounds (barLeft, headerArea.getCentreY() - 16,
+                                  barRight - barLeft, 32);
+        else
+            presetBar->setBounds (barLeft, headerArea.getCentreY() - 16, 0, 32);
     }
 
     auto body = area.reduced (14, 12);
@@ -782,7 +823,6 @@ void DiscordMemoryEditor::resized()
     body.removeFromTop (14);
 
     // Both lower plates end on the same line, so one never looks smaller.
-
     settingsArea = body.removeFromLeft (juce::jmax (300, body.getWidth() * 2 / 5));
     body.removeFromLeft (14);
     listArea = body;
@@ -807,6 +847,19 @@ void DiscordMemoryEditor::resized()
         auto s = settingsArea.reduced (14, 10);
         s.removeFromTop (12);          // caption strip drawn in paint()
 
+        // EDIT MODE first: it decides what the keyboard does, the rest tune
+        // how a stored chord behaves.
+        editCaption.setBounds (s.removeFromTop (14));
+        s.removeFromTop (2);
+        auto editRow = s.removeFromTop (24);
+        editToggle.setBounds (editRow.removeFromLeft (46).withSizeKeepingCentre (44, 22));
+        editRow.removeFromLeft (8);
+        editLabel.setBounds (editRow);
+        s.removeFromTop (2);
+        editNote.setBounds (s.removeFromTop (16));
+
+        s.removeFromTop (6);
+
         polyCaption.setBounds (s.removeFromTop (14));
         s.removeFromTop (2);
         auto polyRow = s.removeFromTop (24);
@@ -814,37 +867,38 @@ void DiscordMemoryEditor::resized()
         polyRow.removeFromLeft (8);
         polyLabel.setBounds (polyRow);
         s.removeFromTop (2);
-        polyNote.setBounds (s.removeFromTop (32));
+        polyNote.setBounds (s.removeFromTop (30));
 
-        s.removeFromTop (10);
+        s.removeFromTop (6);
 
         releaseCaption.setBounds (s.removeFromTop (14));
         s.removeFromTop (2);
         releaseBox.setBounds (s.removeFromTop (24).withWidth (juce::jmax (150, s.getWidth() - 10)));
         s.removeFromTop (2);
-        releaseNote.setBounds (s.removeFromTop (46));
+        releaseNote.setBounds (s.removeFromTop (40));
 
-        s.removeFromTop (10);
+        s.removeFromTop (6);
 
         slotCaption.setBounds (s.removeFromTop (14));
         s.removeFromTop (2);
         slotBox.setBounds (s.removeFromTop (24).withWidth (juce::jmax (150, s.getWidth() - 10)));
         s.removeFromTop (2);
-        slotNote.setBounds (s.removeFromTop (46));
+        slotNote.setBounds (s.removeFromTop (40));
 
-        // Status hint stays inside the plate, under the last explanation.
-        hintLabel.setBounds (settingsArea.getX() + 14,
-                             settingsArea.getBottom() - 20,
-                             settingsArea.getWidth() - 28, 14);
+        // Status line in the flow, not pinned over the last explanation: the
+        // pinned copy used to be drawn on top of "Slot selection".
+        s.removeFromTop (6);
+        hintLabel.setBounds (s.removeFromTop (16));
     }
+
+    editVeil.setBounds (headerArea);
 
     // Cards are placed by showIn() when they open; nothing to size here.
 }
 
-
 void DiscordMemoryEditor::showHelp()
 {
-    aboutCard.setVisible (false);
+    if (aboutCard != nullptr) aboutCard->setVisible (false);
     confirmCard.setVisible (false);
     confirmCard.backdrop().setVisible (false);
     helpCard.showIn (*this, 560, 300);
@@ -854,7 +908,7 @@ void DiscordMemoryEditor::confirm (const juce::String& title, const juce::String
                                    const juce::String& ok, const juce::String& cancel,
                                    std::function<void (bool)> cb)
 {
-    aboutCard.setVisible (false);
+    if (aboutCard != nullptr) aboutCard->setVisible (false);
     helpCard.setVisible (false);
     confirmCard.ask (title, message, ok, cancel, std::move (cb));
 }
@@ -870,8 +924,17 @@ bool DiscordMemoryEditor::keyPressed (const juce::KeyPress& key)
             confirmCard.cancelPending();
             return true;
         }
+        if (presetCard != nullptr && presetCard->isVisible())
+        {
+            presetCard->setVisible (false);
+            return true;
+        }
         if (helpCard.isVisible())      { helpCard.setVisible (false); return true; }
-        if (aboutCard.isVisible())     { aboutCard.setVisible (false); return true; }
+        if (aboutCard != nullptr && aboutCard->isVisible())
+        {
+            aboutCard->setVisible (false);
+            return true;
+        }
     }
     if (key == juce::KeyPress::leftKey)  { shiftOctave (-12); return true; }
     if (key == juce::KeyPress::rightKey) { shiftOctave ( 12); return true; }
@@ -1108,13 +1171,20 @@ DiscordMemoryEditor::SlotList::SlotList (DiscordMemoryProcessor& p) : proc (p)
     viewport.setScrollBarsShown (true, false);
     rowHolder.setInterceptsMouseClicks (false, true);
 
+    // Clicks land on the viewport and on the row labels, never on this
+    // component itself, so the list listens to the whole subtree. Without it
+    // a row could only be selected by pressing its F-key.
+    viewport.addMouseListener (this, true);
+    rowHolder.onPaint = [this] (juce::Graphics& g) { paintRows (g); };
+    rowHolder.onPaint = [this] (juce::Graphics& g) { paintRows (g); };
+
     viewport.setColour (juce::ScrollBar::thumbColourId, tmTheme::textDim().withAlpha (0.45f));
 }
 
 void DiscordMemoryEditor::SlotList::setSelected (int note)
 {
     selected = note;
-    repaint();
+    rowHolder.repaint();
 }
 
 void DiscordMemoryEditor::SlotList::refresh()
@@ -1125,7 +1195,7 @@ void DiscordMemoryEditor::SlotList::refresh()
             return;
 
     rebuildRows();
-    repaint();
+    rowHolder.repaint();
 }
 
 void DiscordMemoryEditor::SlotList::rebuildRows()
@@ -1150,7 +1220,10 @@ void DiscordMemoryEditor::SlotList::rebuildRows()
         row->noteLabel.setFont (serifFont (15.0f, true));
         row->noteLabel.setColour (juce::Label::textColourId, tmTheme::text());
         row->noteLabel.setBorderSize ({ 0, 0, 0, 0 });
-        row->noteLabel.setInterceptsMouseClicks (true, false);
+        // The row is selected by a click on it, so the labels must let the
+        // press through to the list. They used to take it and nothing was
+        // selected unless an F-key was pressed.
+        row->noteLabel.setInterceptsMouseClicks (false, false);
         row->noteLabel.setBounds (6, y, 54, kRowH);
 
         row->chordLabel.setText (row->chord.isEmpty() ? juce::String ("empty")
@@ -1161,6 +1234,7 @@ void DiscordMemoryEditor::SlotList::rebuildRows()
                                    row->chord.isEmpty() ? tmTheme::textDim() : tmTheme::text());
         row->chordLabel.setBorderSize ({ 4, 0, 4, 0 });
         row->chordLabel.setEditable (false, true, false);
+        row->chordLabel.setInterceptsMouseClicks (false, false);
         row->chordLabel.setTooltip ("Double-click to type the chord: intervals (0 4 7) "
                                     "or note names (C E G)");
         row->chordLabel.setBounds (60, y, width - 66, kRowH);
@@ -1253,10 +1327,35 @@ void DiscordMemoryEditor::SlotList::mouseDown (const juce::MouseEvent& e)
         if (! r->area.toFloat().contains (pos)) continue;
 
         selected = r->note;
-        repaint();
+        rowHolder.repaint();
+
+        // A row is a slot choice, not only a highlight: its note is pushed
+        // through the same path as a key press, so the chord sounds, and the
+        // note is left down so the choice holds until the next one.
+        if (! e.mods.isPopupMenu())
+        {
+            if (clickedNote >= 0 && clickedNote != r->note)
+                proc.uiNoteOff (clickedNote);
+
+            if (clickedNote != r->note)
+            {
+                // The processor emits the chord and keeps it sounding; no
+                // synthetic key press is needed.
+                proc.activateSlotFromList (r->note);
+                clickedNote = r->note;
+            }
+        }
 
         if (e.mods.isPopupMenu())
+        {
             showMenu (r->note);
+        }
+        else if (e.getNumberOfClicks() >= 2)
+        {
+            // The chord row is edited in place; the label no longer receives
+            // the double-click itself, so it is opened here.
+            r->chordLabel.showEditor();
+        }
 
         return;
     }
@@ -1270,28 +1369,33 @@ void DiscordMemoryEditor::SlotList::resized()
 
 void DiscordMemoryEditor::SlotList::paint (juce::Graphics& g)
 {
+    // The viewport covers this component, so the rows are painted by
+    // rowHolder (paintRows). Anything drawn here would be hidden behind it —
+    // which is exactly why the selection was invisible.
+    juce::ignoreUnused (g);
+}
+
+// Row backgrounds, the active slot, the recording slot and the selection, in
+// the holder's own coordinates: no viewport offset to apply.
+void DiscordMemoryEditor::SlotList::paintRows (juce::Graphics& g)
+{
     if (rows.isEmpty())
     {
         g.setColour (tmTheme::textDim());
         g.setFont (uiFont (13.0f));
-        g.drawFittedText ("No functional keys yet.\n\nRight-click a key on the keyboard to mark it, "
-                          "then switch on EDIT and play a chord.",
-                          getLocalBounds().reduced (14, 12),
+        g.drawFittedText ("No functional keys yet.\n\nRight-click a key on the keyboard "
+                          "to mark it, then switch on EDIT and play a chord.",
+                          rowHolder.getLocalBounds().reduced (14, 12),
                           juce::Justification::topLeft, 8);
         return;
     }
 
     const int active = proc.viewActiveSlot.load();
     const int recSlot = proc.viewRecordSlot.load();
-    const int offset = viewport.getViewPositionY();
 
     for (auto* r : rows)
     {
-        auto area = r->area.withTrimmedLeft (0).withHeight (kRowH);
-        area.setY (r->area.getY() - offset);
-
-        if (area.getBottom() < 0 || area.getY() > getHeight()) continue;
-
+        const auto area = r->area;
         const bool isActive = r->note == active;
         const bool isRec    = r->note == recSlot;
         const bool isSel    = r->note == selected;
@@ -1305,10 +1409,6 @@ void DiscordMemoryEditor::SlotList::paint (juce::Graphics& g)
         {
             g.setColour (tmTheme::warn().withAlpha (0.20f));
             g.fillRoundedRectangle (area.toFloat().reduced (2.0f, 1.0f), 3.0f);
-        }
-
-        if (isRec)
-        {
             g.setColour (tmTheme::warn());
             g.fillEllipse ((float) area.getRight() - 12.0f,
                            (float) area.getCentreY() - 3.0f, 6.0f, 6.0f);
@@ -1340,6 +1440,63 @@ void DiscordMemoryEditor::PlatedButton::paintButton (juce::Graphics& g, bool ove
     g.drawFittedText (text, b.toNearestInt(), juce::Justification::centred, 1, 0.9f);
 }
 
+void DiscordMemoryEditor::Veil::paint (juce::Graphics& g)
+{
+    // The header paints itself now, so the wash that used to be drawn in the
+    // editor's paint() no longer reached it. This overlay restores the old
+    // look: the strip tinted red from the top, the body wash stays where it
+    // always was.
+    const auto b = getLocalBounds();
+    juce::ColourGradient gr (tmTheme::warn().withAlpha (0.30f), 0.0f, 0.0f,
+                             tmTheme::warn().withAlpha (0.10f), 0.0f, (float) b.getBottom(),
+                             false);
+    g.setGradientFill (gr);
+    g.fillRect (b);
+
+    g.setColour (tmTheme::warn().withAlpha (0.55f));
+    g.drawHorizontalLine (b.getBottom() - 1, 0.0f, (float) b.getWidth());
+}
+
+// A preset is a set of chords, one per F-key, written into the slot bank:
+// presets that only flipped the three switches would all sound the same.
+void DiscordMemoryEditor::applyChordPreset (int index)
+{
+    struct Set
+    {
+        const char* name;
+        std::array<std::vector<int>, 3> chords;
+    };
+
+    static const std::array<Set, 4> sets {{
+        { "Triads",       {{ std::vector<int> { 0, 4, 7 }, { 0, 3, 7 }, { 0, 3, 8 } }} },
+        { "Minor triads", {{ std::vector<int> { 0, 3, 7 }, { 0, 4, 7 }, { 0, 3, 8 } }} },
+        { "Sevenths",     {{ std::vector<int> { 0, 4, 7, 11 }, { 0, 3, 7, 10 }, { 0, 3, 6, 10 } }} },
+        { "Power chords", {{ std::vector<int> { 0, 7 }, { 0, 5, 7 }, { 0, 7, 12 } }} }},
+    };
+
+    if (index < 0 || index >= (int) sets.size()) return;
+
+    processor.slots.clearAllChords();
+    processor.slots.clearAllFunctional();
+
+    const int keys[3] { 48, 50, 52 };          // C3, D3, E3
+    for (int k = 0; k < 3; ++k)
+    {
+        dm::Chord c;
+        for (int iv : sets[(size_t) index].chords[(size_t) k])
+            if (c.count < dm::kMaxChordNotes)
+                c.interval[(size_t) c.count++] = (int8_t) iv;
+
+        processor.slots.setFunctional (keys[k], true);
+        processor.slots.setChord (keys[k], c);
+    }
+
+    slotList.setSelected (-1);
+    slotList.refresh();
+    keyboard.repaint();
+    repaint();
+}
+
 DiscordMemoryEditor::IconButton::IconButton (const juce::String& name, const juce::String& g)
     : juce::Button (name), glyph (g)
 {
@@ -1361,11 +1518,6 @@ void DiscordMemoryEditor::IconButton::paintButton (juce::Graphics& g, bool over,
     g.drawText (glyph, b, juce::Justification::centred, false);
 }
 
-
-void DiscordMemoryEditor::TitleButton::paintButton (juce::Graphics& g, bool over, bool)
-{
-    paintTitle (g, getLocalBounds().toFloat(), over ? tmTheme::metalHi() : tmTheme::text(), over);
-}
 
 
 // =============================================================================
@@ -1423,15 +1575,16 @@ void DiscordMemoryEditor::ConfirmCard::ask (const juce::String& title, const juc
     cancelButton.setCaption (cancel);
     cancelButton.setVisible (cancel.isNotEmpty());
 
-    // The darkening layer covers the editor; the card itself is what the
-    // base class draws and positions.
+    // The shade is a sibling of the card, not its child: as a child it was
+    // raised above the buttons in order to dim the editor, and every press
+    // landed on it — the dialog looked alive and answered nothing.
     auto* parent = getParentComponent();
     if (parent == nullptr) return;
 
+    parent->addAndMakeVisible (shade);
     shade.setBounds (parent->getLocalBounds());
-    shade.setVisible (true);
-    shade.toFront (false);
-    showIn (*parent, 380, 170);
+    shade.toFront (false);          // above the editor, below the card
+    showIn (*parent, 380, 170);     // showIn raises the card to the very top
 }
 
 void DiscordMemoryEditor::ConfirmCard::layoutContent (juce::Rectangle<int> area)
@@ -1512,79 +1665,71 @@ void DiscordMemoryEditor::HelpCard::layoutContent (juce::Rectangle<int> area)
     body.setBounds (area);
 }
 
-// -----------------------------------------------------------------------------
-void DiscordMemoryEditor::LinkText::paint (juce::Graphics& g)
+// About is the library card now: the plugin supplies its identity only, and
+// version and framework are read from the build, so the number in the plate
+// cannot drift from CMake the way a hand-written string did.
+// The plugin's own mark, rendered once into an image for the header. The
+// About card gets the same drawing through Info::brand, so one routine paints
+// both and they cannot drift apart.
+juce::Image DiscordMemoryEditor::makeMandalaImage()
 {
-    g.setColour (colour.withMultipliedAlpha (hover ? 0.72f : 1.0f));
-    g.setFont (font);
-    g.drawText (text, getLocalBounds(), juce::Justification::topLeft, false);
+    const int px = 128;
+    juce::Image img (juce::Image::ARGB, px, px, true);
+    juce::Graphics g (img);
+    paintMandala (g, juce::Rectangle<float> (0.0f, 0.0f, (float) px, (float) px), 1.0f);
+    return img;
 }
 
-// -----------------------------------------------------------------------------
-DiscordMemoryEditor::AboutCard::AboutCard() : surge::CardOverlay ("Discord Memory about")
+void DiscordMemoryEditor::toggleAbout()
 {
-    info.setFont (uiFont (13.0f));
-    info.setColour (juce::Label::textColourId, tmTheme::text());
-    info.setJustificationType (juce::Justification::topLeft);
-    info.setBorderSize ({ 0, 0, 0, 0 });
-    info.setText (juce::String ("Version: ") + JucePlugin_VersionString + "\n"
-                  "Author: Eoin Gairleog aka Omega9\n"
-                  "Framework: JUCE " + juce::String (JUCE_MAJOR_VERSION) + "."
-                                          + juce::String (JUCE_MINOR_VERSION) + "."
-                                          + juce::String (JUCE_BUILDNUMBER) + " (C++17)",
-                  juce::dontSendNotification);
-    addAndMakeVisible (info);
+    if (aboutCard == nullptr)
+    {
+        surge::AboutCard::Info info;
+        info.name         = "Discord Memory";
+        info.tagline      = "Chord memory for function keys.";
+        info.author       = "Eoin Gairleog aka Omega9";
+        info.version      = JucePlugin_VersionString;
 
-    prefix.setFont (uiFont (13.0f));
-    prefix.setColour (juce::Label::textColourId, tmTheme::text());
-    prefix.setBorderSize ({ 0, 0, 0, 0 });
-    prefix.setText ("Website:", juce::dontSendNotification);
-    addAndMakeVisible (prefix);
+        // Info::brand is the library's hook for a plugin that draws its own
+        // block: it gets the card's header area and paints mark and name
+        // together, the same way the header does.
+        info.brand = [] (juce::Graphics& g, juce::Rectangle<float> area)
+        {
+            const auto mark = area.removeFromLeft (area.getHeight());
+            paintMandala (g, mark.reduced (2.0f), 1.0f);
 
-    link.setStyle (uiFont (13.0f), tmTheme::tremColour());
-    addAndMakeVisible (link);
+            area.removeFromLeft (12.0f);
+            g.setColour (tmTheme::text());
+            g.setFont (serifFont (juce::jlimit (26.0f, 40.0f, area.getHeight() * 0.46f), true));
+            g.drawText ("Discord Memory", area, juce::Justification::centredLeft, false);
+        };
 
-    info.setInterceptsMouseClicks (false, false);
-    prefix.setInterceptsMouseClicks (false, false);
-}
+        info.website      = "https://omega9.web.app";
+        info.websiteLabel = "omega9.web.app";
 
-void DiscordMemoryEditor::AboutCard::applyScheme()
-{
-    info.setColour (juce::Label::textColourId, tmTheme::text());
-    prefix.setColour (juce::Label::textColourId, tmTheme::text());
-    link.setStyle (uiFont (13.0f), tmTheme::tremColour());
-    repaint();
-}
+        aboutCard = std::make_unique<surge::AboutCard> (info);
+        // Info carries the identity; the site is a link row, added through the
+        // card's own API so it is clickable like every other link.
+        if (info.website.isNotEmpty())
+            aboutCard->addLink (info.websiteLabel.isNotEmpty() ? info.websiteLabel
+                                                               : info.website,
+                                info.website);
+        aboutCard->onClose = [this] { aboutCard->setVisible (false); };
+        addChildComponent (*aboutCard);
+    }
 
-void DiscordMemoryEditor::AboutCard::paintContent (juce::Graphics& g)
-{
-    // Logo block, same routine as the header, so the mark is always identical.
-    auto logo = getLocalBounds().removeFromTop (84).reduced (20, 10).toFloat();
-    paintTitle (g, logo, tmTheme::text(), false);
+    if (aboutCard->isVisible())
+    {
+        aboutCard->setVisible (false);
+        return;
+    }
 
-    g.setColour (tmTheme::textDim().brighter (0.35f));
-    g.setFont (uiFont (11.0f));
-    g.drawText ("right-click: switch palette",
-                getLocalBounds().reduced (18, 10).removeFromBottom (14),
-                juce::Justification::centredRight, false);
-}
+    helpCard.setVisible (false);
+    confirmCard.setVisible (false);
+    confirmCard.backdrop().setVisible (false);
 
-void DiscordMemoryEditor::AboutCard::layoutContent (juce::Rectangle<int> area)
-{
-    area.removeFromTop (84);
-    area.removeFromTop (4);
+    aboutCard->showIn (*this, 460, aboutCard->preferredHeight());
+    aboutCard->toFront (true);
 
-    info.setBounds (area.removeFromTop (64));
-
-    auto web = area.removeFromTop (18);
-    const int prefixW = (int) juce::GlyphArrangement::getStringWidthInt (uiFont (13.0f), "Website:") + 8;
-    prefix.setBounds (web.removeFromLeft (prefixW));
-    link.setBounds (web);
-}
-
-bool DiscordMemoryEditor::AboutCard::handleClick (const juce::Point<int>& p)
-{
-    // The link is the only thing inside the card that must not close it.
-    return link.getBounds().contains (p);
 }
 
