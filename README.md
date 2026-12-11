@@ -1,5 +1,9 @@
 # Discord Memory
 
+**Beta.** The plugin works, but its behaviour and file format may still change
+between releases: expect rough edges and back up a project before upgrading.
+Bug reports are welcome.
+
 ![Discord Memory interface](docs/screenshot.webp)
 
 A **chord memory** MIDI effect: mark a few keys as *functional* (F-keys),
