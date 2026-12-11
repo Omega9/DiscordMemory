@@ -39,15 +39,9 @@ static void releaseF (DiscordMemoryProcessor& p, int note)
     juce::ignoreUnused (note);
 }
 
-static void runTest (DiscordMemoryProcessor& p)
+static void runPassThrough (DiscordMemoryProcessor& p)
 {
     p.prepareToPlay (48000.0,512);
-
-    // Polyphonic input: each note keeps its own voice and note-off balances.
-    {
-        auto* pp = p.apvts.getParameter ("polyphonic");
-        if (pp) pp->setValueNotifyingHost (1.0f);
-    }
 
     // --- 1. Empty slots: pass-through -------------------------------
     {
@@ -61,8 +55,14 @@ static void runTest (DiscordMemoryProcessor& p)
         CHECK (ons == 1);
         CHECK (offs == 1);
     }
+}
+
+static void runChord (DiscordMemoryProcessor& p)
+{
+    p.prepareToPlay (48000.0,512);
 
     // --- 2. Chord expansion ------------------------------------------
+
     {
         dm::Chord c;
         c.count = 3;
@@ -95,16 +95,25 @@ static void runTest (DiscordMemoryProcessor& p)
         }
     }
 
-    // --- 3. Overflow:120 distinct notes, each with its own note-off ----
+}
+static void runOverflow (DiscordMemoryProcessor& p)
+{
+    p.prepareToPlay (48000.0,512);
+
+    // --- 3. Overflow: 120 note-ons before any note-off saturates the 64 voices
     {
         juce::AudioBuffer<float> ab (2,512);
         juce::MidiBuffer in, out;
         const int nNotes =120;
         for (int n=0; n<nNotes; ++n)
         {
-            int pitch = 24+n;
-            in.addEvent (juce::MidiMessage::noteOn (1, pitch, (juce::uint8)90), 2*n);
-            in.addEvent (juce::MidiMessage::noteOff (1, pitch, (juce::uint8)0), 2*n+1);
+            const int pitch = 24 + (n % 104);
+            in.addEvent (juce::MidiMessage::noteOn (1, pitch, (juce::uint8)90), 0);
+        }
+        for (int n=0; n<nNotes; ++n)
+        {
+            const int pitch = 24 + (n % 104);
+            in.addEvent (juce::MidiMessage::noteOff (1, pitch, (juce::uint8)0), 2);
         }
         p.processBlock (ab, in);
         out.swapWith (in);
@@ -112,16 +121,23 @@ static void runTest (DiscordMemoryProcessor& p)
         juce::Logger::writeToLog (juce::String ("T3 ons=") + juce::String (ons) + " offs=" + juce::String (offs));
         CHECK (ons == offs);
     }
-
-    juce::Logger::writeToLog (juce::String ("ProcessorTest failures: ") + juce::String (failures));
-    if (failures != 0) std::exit (1);
-    juce::Logger::writeToLog ("ProcessorTest: all checks passed");
 }
 
 int main (int argc, char* argv[])
 {
     juce::ignoreUnused (argc, argv);
-    DiscordMemoryProcessor p;
-    runTest (p);
+
+    DiscordMemoryProcessor p1;
+    runPassThrough (p1);
+
+    DiscordMemoryProcessor p2;
+    runChord (p2);
+
+    DiscordMemoryProcessor p3;
+    runOverflow (p3);
+
+    juce::Logger::writeToLog (juce::String ("ProcessorTest failures: ") + juce::String (failures));
+    if (failures != 0) std::exit (1);
+    juce::Logger::writeToLog ("ProcessorTest: all checks passed");
     return 0;
 }
